@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { config } from 'dotenv';
 import { join } from 'path';
 import { DataSource } from 'typeorm';
+import { UserBlock } from '../blocks/entities/user-block.entity';
 import { SectorFollow } from '../follows/entities/sector-follow.entity';
 import { StockFollow } from '../follows/entities/stock-follow.entity';
 import { UserFollow } from '../follows/entities/user-follow.entity';
@@ -11,6 +12,7 @@ import { Comment } from '../posts/entities/comment.entity';
 import { CommentMention } from '../posts/entities/comment-mention.entity';
 import { PostReaction } from '../posts/entities/post-reaction.entity';
 import { PostMention } from '../posts/entities/post-mention.entity';
+import { PostReport } from '../posts/entities/post-report.entity';
 import { Post } from '../posts/entities/post.entity';
 import { Sector } from '../stocks/entities/sector.entity';
 import { Stock } from '../stocks/entities/stock.entity';
@@ -43,7 +45,9 @@ export default new DataSource({
     UserFollow,
     StockFollow,
     SectorFollow,
+    UserBlock,
     Post,
+    PostReport,
     PostMention,
     PostReaction,
     Comment,

@@ -14,7 +14,7 @@ Migrations are **not** executed automatically on deploy today. Run them **before
 
 **Connection names:** dev `tradefeedapi:asia-south1:stocktalk-db` · prod `nabzprodapi:asia-south1:nabz-db` — see `docs/environments.md`.
 
-Latest migration: `1757500000000-AddUserSoftDelete`. On an **empty** database, run all migrations from the beginning; `1756480000000-InitialSchema` creates base tables (required when `DB_SYNCHRONIZE` was never used). — `users.deletion_status`, `deletion_requested_at`, `scheduled_deletion_date`, and partial unique indexes on `email` and `username`. Before that: `1757400000000-AddNotificationSeenAt` (`notifications.seen_at`). Order: `1757100000000-PostAndCommentMentions` (`post_mentions`, `comment_mentions`), then `1757300000000-AddNotifications` (`notifications`, `device_tokens`), then `1757400000000-AddNotificationSeenAt`, then `1757500000000-AddUserSoftDelete`. Run earlier migrations first if they are not already applied.
+Latest migration: `1757600000000-AddBlocksAndPostReports` (`user_blocks`, `post_reports`). Run earlier migrations first if they are not already applied. On an **empty** database, run all migrations from `1756480000000-InitialSchema`.
 
 ---
 

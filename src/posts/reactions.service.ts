@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { BlocksService } from '../blocks/blocks.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { User } from '../users/entities/user.entity';
@@ -21,6 +22,7 @@ export class ReactionsService {
     @InjectRepository(User)
     private readonly usersRepository: Repository<User>,
     private readonly dataSource: DataSource,
+    private readonly blocksService: BlocksService,
   ) {}
 
   setReaction(
@@ -43,7 +45,18 @@ export class ReactionsService {
     userId: string,
     type: ReactionType | null,
   ): Promise<ReactionResult> {
-    await this.ensurePost(postId);
+    const post = await this.postsRepository.findOne({
+      where: { id: postId },
+      select: { id: true, authorId: true },
+    });
+    if (!post) {
+      throw new NotFoundException(`Post ${postId} not found`);
+    }
+    await this.blocksService.assertCanSeeAuthor(
+      userId,
+      post.authorId,
+      `Post ${postId} not found`,
+    );
     await this.ensureUser(userId);
 
     return this.dataSource.transaction(async (manager) => {
@@ -82,13 +95,6 @@ export class ReactionsService {
         dislikeCount,
       };
     });
-  }
-
-  private async ensurePost(postId: string): Promise<void> {
-    const exists = await this.postsRepository.existsBy({ id: postId });
-    if (!exists) {
-      throw new NotFoundException(`Post ${postId} not found`);
-    }
   }
 
   private async ensureUser(userId: string): Promise<void> {

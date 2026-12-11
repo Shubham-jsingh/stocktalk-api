@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { BlocksModule } from '../blocks/blocks.module';
 import { FirebaseModule } from '../firebase/firebase.module';
 import { Post } from '../posts/entities/post.entity';
 import { User } from '../users/entities/user.entity';
@@ -16,6 +17,7 @@ import { PushService } from './push.service';
   imports: [
     TypeOrmModule.forFeature([Notification, DeviceToken, Post, User]),
     FirebaseModule,
+    BlocksModule,
   ],
   controllers: [NotificationsController, DevicesController],
   providers: [NotificationsService, PushService],

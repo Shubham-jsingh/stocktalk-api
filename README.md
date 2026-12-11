@@ -194,6 +194,12 @@ stocktalk-api running on http://localhost:3000
 | `DELETE /posts/:postId/reaction`               | Remove your like/dislike (alias)         |
 | `POST   /posts/:postId/comments`               | Comment, or reply (one level deep)       |
 | `GET    /posts/:postId/comments?page=&limit=`  | List comments with their replies         |
+| `POST   /posts/:postId/reports`                | Report a post (reason + message)         |
+| `GET    /admin/post-reports?status=&page=&limit=` | Admin: list post reports              |
+| `PATCH  /admin/post-reports/:id`               | Admin: set report status                 |
+| `GET    /blocks`                               | Users you blocked                        |
+| `POST   /blocks/users/:targetUserId`           | Block a user (hides content both ways)   |
+| `DELETE /blocks/users/:targetUserId`           | Unblock a user                           |
 
 ### Users
 
@@ -248,7 +254,7 @@ curl "http://localhost:3000/users/search?q=tra"
 # -> [ { "id": "...", "username": "trader_joe", "fullName": "...", ... }, ... ]
 ```
 
-Returns `400` if `q` is shorter than 3 characters.
+Returns `400` if `q` is shorter than 3 characters. Each result includes `blocked`. A blocked user is a **preview** only (`id`, `username`, `fullName`, `profilePhotoUrl`, `blocked: true`) — no email, bio, or posts.
 
 #### Get user details — `GET /users/:id`
 
@@ -263,7 +269,20 @@ Returns `200` with the user, or `404` if not found. `followerCount` is how many 
   "followerCount": 12,
   "bio": null,
   "investingStyle": null,
-  "profilePhotoUrl": null
+  "profilePhotoUrl": null,
+  "blocked": false
+}
+```
+
+If you have a **block relationship** with that user (either direction), the API does **not** return email, bio, links, or posts. You get a preview:
+
+```json
+{
+  "id": "firebase-uid",
+  "username": "trader_joe",
+  "fullName": "Joe",
+  "profilePhotoUrl": null,
+  "blocked": true
 }
 ```
 
@@ -530,7 +549,48 @@ curl -X POST http://localhost:3000/posts/<postId>/comments \
 curl "http://localhost:3000/posts/<postId>/comments?page=1&limit=10"
 ```
 
-Each comment and reply includes `mentions` (same shape as on posts). Use `GET /users/search?q=` for the @ picker, then pass `mentionedUserIds`. Same rules as posts: max 3 unique users, no self-mention, unknown ids are `404`.
+Each comment and reply includes `mentions` (same shape as on posts). Use `GET /users/search?q=` for the @ picker, then pass `mentionedUserIds`. Same rules as posts: max 3 unique users, no self-mention, unknown ids are `404`. You cannot mention a user you have a block relationship with (`400`).
+
+### Block a user
+
+Blocking is **mutual for content**: neither person sees the other's posts or comments. One row (`POST /blocks/users/:id`) is enough. Unblock is only by the blocker (`DELETE`).
+
+```bash
+curl -X POST http://localhost:3000/blocks/users/<firebase-uid> \
+  -H "Authorization: Bearer <firebase-id-token>"
+curl http://localhost:3000/blocks \
+  -H "Authorization: Bearer <firebase-id-token>"
+curl -X DELETE http://localhost:3000/blocks/users/<firebase-uid> \
+  -H "Authorization: Bearer <firebase-id-token>"
+```
+
+You cannot block yourself (`400`). Missing user is `404`. Blocking is idempotent. On block the API also **unfollows both ways** and deletes **notifications** between the two users. Follow, like/dislike, and comment on that person's posts return **`404`** (no leak that the post exists) or **`403`** for follow. New notifications (comment / follow / new post) are not created.
+
+### Report a post
+
+Does **not** hide or delete the post. Creates a moderation row (`status` starts as `pending`).
+
+```bash
+curl -X POST http://localhost:3000/posts/<postId>/reports \
+  -H "Authorization: Bearer <firebase-id-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"spam","message":"Promotional links in the body"}'
+```
+
+`reason` is one of: `spam`, `harassment`, `hate`, `misinformation`, `violence`, `sexual`, `copyright`, `other`. You cannot report your own post (`400`). Reporting the same post twice is `409`.
+
+Admins (Firebase custom claim `roles` includes `admin`, or uid in `ADMIN_USER_IDS`) can list and update status. Updating status does **not** hide the post.
+
+```bash
+curl "http://localhost:3000/admin/post-reports?status=pending&page=1&limit=10" \
+  -H "Authorization: Bearer <admin-firebase-id-token>"
+curl -X PATCH http://localhost:3000/admin/post-reports/<reportId> \
+  -H "Authorization: Bearer <admin-firebase-id-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"status":"reviewed"}'
+```
+
+`status` is `pending`, `reviewed`, or `dismissed`.
 
 ### Create a user (minimal) with curl
 
@@ -609,6 +669,8 @@ stocks.about, stocks.market_cap — company description and USD market cap
 post_reactions — one (user, post) row, type = like | dislike
 comments     — post -> comment, optional parent (one level of replies)
 post_mentions / comment_mentions — who was tagged on a post or comment
+user_blocks — blocker_id -> blocked_id (content hidden both ways)
+post_reports — reporter, post, reason, message, status (moderation; does not hide)
 ```
 
 ---
@@ -845,6 +907,7 @@ New migration files:
 - `src/database/migrations/1757000000000-MoveAboutMarketCapToStocks.ts` — moves `about` and `market_cap` from `sectors` to `stocks`
 - `src/database/migrations/1757100000000-PostAndCommentMentions.ts` — `post_mentions` and `comment_mentions`
 - `src/database/migrations/1757500000000-AddUserSoftDelete.ts` — `users.deletion_status`, `deletion_requested_at`, `scheduled_deletion_date`, and partial unique indexes on `email` and `username` (unique only while status is not `DELETED`)
+- `src/database/migrations/1757600000000-AddBlocksAndPostReports.ts` — `user_blocks`, `post_reports`
 
 - `stock_sectors` (`stock_id`, `sector_id`) and copies existing `stocks.sector_id`
 - `stocks.about`, `stocks.market_cap`

@@ -1,10 +1,12 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
+import { BlocksService } from '../blocks/blocks.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { Sector } from '../stocks/entities/sector.entity';
 import { Stock } from '../stocks/entities/stock.entity';
@@ -31,6 +33,7 @@ export class FollowsService {
     @InjectRepository(Sector)
     private readonly sectorsRepository: Repository<Sector>,
     private readonly notificationsService: NotificationsService,
+    private readonly blocksService: BlocksService,
   ) {}
 
   async followStock(userId: string, stockId: string): Promise<StockFollow> {
@@ -89,6 +92,9 @@ export class FollowsService {
     const target = await this.usersRepository.existsBy({ id: targetUserId });
     if (!target) {
       throw new NotFoundException(`User ${targetUserId} not found`);
+    }
+    if (await this.blocksService.areBlocked(userId, targetUserId)) {
+      throw new ForbiddenException('You cannot follow this user');
     }
     return this.insertFollow(
       this.userFollows,

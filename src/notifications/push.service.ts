@@ -54,7 +54,12 @@ export class PushService {
       `SELECT dt.token
          FROM device_tokens dt
          JOIN user_follows uf ON uf.follower_id = dt.user_id
-        WHERE uf.followee_id = $1`,
+        WHERE uf.followee_id = $1
+          AND NOT EXISTS (
+            SELECT 1 FROM user_blocks b
+             WHERE (b.blocker_id = dt.user_id AND b.blocked_id = $1)
+                OR (b.blocker_id = $1 AND b.blocked_id = dt.user_id)
+          )`,
       [userId],
     );
     await this.sendToTokens(

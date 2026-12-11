@@ -46,6 +46,7 @@ describe('PostsService feed', () => {
     mentionsService as never,
     dataSource as never,
     { onPostCreated: jest.fn() } as never,
+    { hiddenAuthorIds: jest.fn().mockResolvedValue([]) } as never,
   );
 
   const query = { limit: 10, order: FeedOrder.DESC };

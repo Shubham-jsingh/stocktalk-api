@@ -28,9 +28,10 @@ export class CommentsController {
 
   @Get()
   list(
+    @GetUser() auth: AuthUser,
     @Param('postId', ParseUUIDPipe) postId: string,
     @Query() pagination: PaginationQueryDto,
   ) {
-    return this.commentsService.listForPost(postId, pagination);
+    return this.commentsService.listForPost(postId, auth.uid, pagination);
   }
 }

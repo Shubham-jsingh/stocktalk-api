@@ -9,9 +9,14 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 import { ILike, Not, Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
+import { BlocksService } from '../blocks/blocks.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { DeletionStatus, User } from './entities/user.entity';
+import {
+  toBlockedPreview,
+  type UserProfileResponse,
+} from './public-profile';
 
 export type SafeUser = Omit<User, 'password'>;
 
@@ -22,6 +27,7 @@ export class UsersService {
   constructor(
     @InjectRepository(User)
     private readonly usersRepository: Repository<User>,
+    private readonly blocksService: BlocksService,
   ) {}
 
   async create(createUserDto: CreateUserDto): Promise<SafeUser> {
@@ -117,12 +123,15 @@ export class UsersService {
     return this.stripPassword(saved);
   }
 
-  async findOne(id: string): Promise<SafeUser> {
+  async findOne(id: string, viewerId: string): Promise<UserProfileResponse> {
     const user = await this.usersRepository.findOne({ where: { id } });
     if (!user || user.deletionStatus === DeletionStatus.DELETED) {
       throw new NotFoundException(`User ${id} not found`);
     }
-    return this.stripPassword(user);
+    if (await this.blocksService.areBlocked(viewerId, id)) {
+      return toBlockedPreview(user);
+    }
+    return { ...this.stripPassword(user), blocked: false };
   }
 
   /**
@@ -153,7 +162,10 @@ export class UsersService {
   }
 
   // Prefix search by username or display name (fullName). Caller enforces min length.
-  async searchUsers(query: string): Promise<SafeUser[]> {
+  async searchUsers(
+    query: string,
+    viewerId: string,
+  ): Promise<UserProfileResponse[]> {
     const term = `${query.trim()}%`;
     const users = await this.usersRepository.find({
       where: [
@@ -169,7 +181,12 @@ export class UsersService {
       order: { username: 'ASC' },
       take: 20,
     });
-    return users.map((user) => this.stripPassword(user));
+    const hidden = new Set(await this.blocksService.hiddenAuthorIds(viewerId));
+    return users.map((user) =>
+      hidden.has(user.id)
+        ? toBlockedPreview(user)
+        : { ...this.stripPassword(user), blocked: false },
+    );
   }
 
   async update(

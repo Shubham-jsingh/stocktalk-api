@@ -30,8 +30,8 @@ export class PostsController {
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseUUIDPipe) id: string) {
-    return this.postsService.findOne(id);
+  findOne(@GetUser() auth: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.postsService.findOne(id, auth.uid);
   }
 
   @Patch(':id')

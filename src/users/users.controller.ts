@@ -33,19 +33,19 @@ export class UsersController {
   }
 
   @Get('search')
-  search(@Query('q') q?: string) {
+  search(@GetUser() auth: AuthUser, @Query('q') q?: string) {
     const term = (q ?? '').trim();
     if (term.length < 3) {
       throw new BadRequestException(
         'Search query "q" must be at least 3 characters',
       );
     }
-    return this.usersService.searchUsers(term);
+    return this.usersService.searchUsers(term, auth.uid);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.usersService.findOne(id);
+  findOne(@GetUser() auth: AuthUser, @Param('id') id: string) {
+    return this.usersService.findOne(id, auth.uid);
   }
 
   @Patch('me')
