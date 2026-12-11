@@ -1,30 +1,40 @@
-# Build and deploy stocktalk-api to Cloud Run.
-# Used later for CI on push to main; also works for manual deploys:
-#   gcloud builds submit --config cloudbuild.yaml
+# Build and deploy the API to Cloud Run (development / legacy GCP project).
 #
-# Substitutions (override with --substitutions=_REGION=...,_SERVICE=...):
-#   _REGION  default: asia-south1
-#   _SERVICE default: stocktalk-api
+#   gcloud builds submit --config cloudbuild.yaml --project=tradefeedapi
+#
+# Overrides:
+#   gcloud builds submit --config cloudbuild.yaml --project=tradefeedapi \
+#     --substitutions=_SERVICE=my-service,_CLOUD_SQL_CONNECTION=proj:region:instance
+#
+# Create Secret Manager secret `stocktalk-db-password` (DB password value) before
+# the first deploy if you use --set-secrets below.
 
 substitutions:
   _REGION: asia-south1
+  _ARTIFACT_REPO: stocktalk
   _SERVICE: stocktalk-api
+  _CLOUD_SQL_CONNECTION: tradefeedapi:asia-south1:stocktalk-db
+  _GCS_BUCKET: stocktalk-uploads
+  _FIREBASE_PROJECT_ID: tradefeed-2e60a
+  _DB_USERNAME: stocktalk
+  _DB_NAME: stocktalk
+  _DB_PASSWORD_SECRET: stocktalk-db-password
 
 steps:
   - name: gcr.io/cloud-builders/docker
     args:
       - build
       - -t
-      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/stocktalk/${_SERVICE}:$SHORT_SHA
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPO}/${_SERVICE}:$BUILD_ID
       - -t
-      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/stocktalk/${_SERVICE}:latest
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPO}/${_SERVICE}:latest
       - .
 
   - name: gcr.io/cloud-builders/docker
     args:
       - push
       - --all-tags
-      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/stocktalk/${_SERVICE}
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPO}/${_SERVICE}
 
   - name: gcr.io/google.com/cloudsdktool/cloud-sdk
     entrypoint: gcloud
@@ -32,15 +42,18 @@ steps:
       - run
       - deploy
       - ${_SERVICE}
-      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/stocktalk/${_SERVICE}:$SHORT_SHA
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPO}/${_SERVICE}:$BUILD_ID
       - --region=${_REGION}
       - --platform=managed
       - --allow-unauthenticated
       - --port=8080
+      - --add-cloudsql-instances=${_CLOUD_SQL_CONNECTION}
+      - --update-env-vars=INSTANCE_CONNECTION_NAME=${_CLOUD_SQL_CONNECTION},DB_SYNCHRONIZE=false,GCS_BUCKET_NAME=${_GCS_BUCKET},FIREBASE_PROJECT_ID=${_FIREBASE_PROJECT_ID},DB_USERNAME=${_DB_USERNAME},DB_NAME=${_DB_NAME}
+      - --set-secrets=DB_PASSWORD=${_DB_PASSWORD_SECRET}:latest
 
 images:
-  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/stocktalk/${_SERVICE}:$SHORT_SHA
-  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/stocktalk/${_SERVICE}:latest
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPO}/${_SERVICE}:$BUILD_ID
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPO}/${_SERVICE}:latest
 
 options:
   logging: CLOUD_LOGGING_ONLY
