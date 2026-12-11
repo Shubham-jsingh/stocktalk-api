@@ -108,6 +108,7 @@ const collection = {
     { key: 'mentionUserId', value: '' },
     { key: 'targetUserId', value: '' },
     { key: 'nextCursor', value: '' },
+    { key: 'reportId', value: '' },
   ],
   item: [
     {
@@ -667,6 +668,63 @@ pm.test('thread', () => {
             { key: 'limit', value: '5' },
           ],
           tests: statusOk,
+        }),
+      ],
+    },
+    {
+      name: 'Blocks — GET POST DELETE',
+      item: [
+        req('POST /blocks/users/:targetUserId', 'POST', '/blocks/users/{{targetUserId}}', {
+          description: 'Hides posts/comments both ways. Unfollows both sides.',
+          tests: statusOk,
+        }),
+        req('GET /blocks', 'GET', '/blocks', {
+          tests: `
+pm.test('blocked list', () => {
+  pm.response.to.have.status(200);
+  pm.expect(pm.response.json()).to.be.an('array');
+});
+`,
+        }),
+        req('GET /users/:id (blocked preview)', 'GET', '/users/{{targetUserId}}', {
+          description: 'When blocked, returns limited fields and blocked:true, no posts.',
+        }),
+        req('DELETE /blocks/users/:targetUserId', 'DELETE', '/blocks/users/{{targetUserId}}', {
+          tests: `pm.test('204', () => pm.response.to.have.status(204));`,
+        }),
+      ],
+    },
+    {
+      name: 'Post reports — POST + admin PATCH/GET',
+      item: [
+        req('POST /posts/:postId/reports', 'POST', '/posts/{{postId}}/reports', {
+          body: {
+            reason: 'spam',
+            message: 'Looks like promotional spam.',
+          },
+          tests: `
+pm.test('2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));
+if (pm.response.code === 200 || pm.response.code === 201) {
+  const j = pm.response.json();
+  if (j.id) pm.collectionVariables.set('reportId', j.id);
+}
+`,
+        }),
+        req('POST /posts/:postId/reports own post (400)', 'POST', '/posts/{{postId}}/reports', {
+          description: 'Fails if you report your own post.',
+          body: { reason: 'other', message: 'should fail on own post' },
+        }),
+        req('GET /admin/post-reports', 'GET', '/admin/post-reports', {
+          query: [
+            { key: 'page', value: '1' },
+            { key: 'limit', value: '10' },
+            { key: 'status', value: 'pending' },
+          ],
+          description: 'Requires Firebase role admin or ADMIN_USER_IDS.',
+        }),
+        req('PATCH /admin/post-reports/:id', 'PATCH', '/admin/post-reports/{{reportId}}', {
+          body: { status: 'reviewed' },
+          description: 'Admin updates status: pending | reviewed | dismissed.',
         }),
       ],
     },

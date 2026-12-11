@@ -4,7 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, IsNull, Repository } from 'typeorm';
+import { DataSource, In, IsNull, Not, Repository } from 'typeorm';
+import { BlocksService } from '../blocks/blocks.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { User } from '../users/entities/user.entity';
 import { CreateCommentDto } from './dto/create-comment.dto';
@@ -31,10 +32,22 @@ export class CommentsService {
     private readonly mentionsService: MentionsService,
     private readonly dataSource: DataSource,
     private readonly notificationsService: NotificationsService,
+    private readonly blocksService: BlocksService,
   ) {}
 
   async create(postId: string, authorId: string, dto: CreateCommentDto): Promise<Comment> {
-    await this.ensurePost(postId);
+    const post = await this.postsRepository.findOne({
+      where: { id: postId },
+      select: { id: true, authorId: true },
+    });
+    if (!post) {
+      throw new NotFoundException(`Post ${postId} not found`);
+    }
+    await this.blocksService.assertCanSeeAuthor(
+      authorId,
+      post.authorId,
+      `Post ${postId} not found`,
+    );
     await this.ensureUser(authorId);
 
     // A reply must point at a top-level comment on the same post; we never
@@ -53,6 +66,11 @@ export class CommentsService {
           'Replies are only allowed one level deep (cannot reply to a reply)',
         );
       }
+      await this.blocksService.assertCanSeeAuthor(
+        authorId,
+        parent.authorId,
+        `Parent comment ${dto.parentCommentId} not found on this post`,
+      );
     }
 
     const mentionedUserIds = await this.mentionsService.resolveIds(
@@ -108,13 +126,29 @@ export class CommentsService {
   // Returns top-level comments (paginated) for a post, each with its replies.
   async listForPost(
     postId: string,
+    viewerId: string,
     pagination: PaginationQueryDto,
   ): Promise<Paginated<CommentWithReplies>> {
-    await this.ensurePost(postId);
+    const post = await this.postsRepository.findOne({
+      where: { id: postId },
+      select: { id: true, authorId: true },
+    });
+    if (!post) {
+      throw new NotFoundException(`Post ${postId} not found`);
+    }
+    await this.blocksService.assertCanSeeAuthor(
+      viewerId,
+      post.authorId,
+      `Post ${postId} not found`,
+    );
     const { page, limit } = pagination;
+    const hiddenIds = await this.blocksService.hiddenAuthorIds(viewerId);
+    const authorFilter = hiddenIds.length
+      ? { authorId: Not(In(hiddenIds)) }
+      : {};
 
     const [topLevel, total] = await this.commentsRepository.findAndCount({
-      where: { postId, parentId: IsNull() },
+      where: { postId, parentId: IsNull(), ...authorFilter },
       relations: { author: true },
       order: { createdAt: 'ASC' },
       skip: (page - 1) * limit,
@@ -124,7 +158,7 @@ export class CommentsService {
     const parentIds = topLevel.map((c) => c.id);
     const replies = parentIds.length
       ? await this.commentsRepository.find({
-          where: { parentId: In(parentIds) },
+          where: { parentId: In(parentIds), ...authorFilter },
           relations: { author: true },
           order: { createdAt: 'ASC' },
         })
@@ -153,13 +187,6 @@ export class CommentsService {
       delete (comment.author as { password?: string | null }).password;
     }
     return comment;
-  }
-
-  private async ensurePost(postId: string): Promise<void> {
-    const exists = await this.postsRepository.existsBy({ id: postId });
-    if (!exists) {
-      throw new NotFoundException(`Post ${postId} not found`);
-    }
   }
 
   private async ensureUser(userId: string): Promise<void> {

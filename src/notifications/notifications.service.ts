@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, MoreThan, Repository } from 'typeorm';
+import { BlocksService } from '../blocks/blocks.service';
 import { FeedPage } from '../common/types/feed-page';
 import { Post } from '../posts/entities/post.entity';
 import { decodeFeedCursor, encodeFeedCursor } from '../posts/feed-cursor';
@@ -63,6 +64,7 @@ export class NotificationsService {
     @InjectRepository(User)
     private readonly usersRepository: Repository<User>,
     private readonly pushService: PushService,
+    private readonly blocksService: BlocksService,
   ) {}
 
   // ---- Event hooks. Callers do not await these; failures are only logged so
@@ -94,7 +96,14 @@ export class NotificationsService {
       .leftJoinAndSelect('n.actor', 'actor')
       .leftJoinAndSelect('n.post', 'post')
       .leftJoinAndSelect('n.comment', 'comment')
-      .where('n.recipient_id = :userId', { userId });
+      .where('n.recipient_id = :userId', { userId })
+      .andWhere(
+        `NOT EXISTS (
+           SELECT 1 FROM user_blocks b
+            WHERE (b.blocker_id = :userId AND b.blocked_id = n.actor_id)
+               OR (b.blocker_id = n.actor_id AND b.blocked_id = :userId)
+         )`,
+      );
 
     if (cursor) {
       let parsed: { createdAt: string; id: string };
@@ -216,6 +225,9 @@ export class NotificationsService {
     if (!post || post.authorId === comment.authorId) {
       return;
     }
+    if (await this.blocksService.areBlocked(comment.authorId, post.authorId)) {
+      return;
+    }
 
     const saved = await this.notifications.save(
       this.notifications.create({
@@ -245,6 +257,9 @@ export class NotificationsService {
     followerId: string,
     followeeId: string,
   ): Promise<void> {
+    if (await this.blocksService.areBlocked(followerId, followeeId)) {
+      return;
+    }
     const recentlyNotified = await this.notifications.exists({
       where: {
         recipientId: followeeId,
@@ -286,6 +301,11 @@ export class NotificationsService {
        SELECT follower_id, $1::varchar, $2::notifications_type_enum, $3::uuid
          FROM user_follows
         WHERE followee_id = $1::varchar
+          AND NOT EXISTS (
+            SELECT 1 FROM user_blocks b
+             WHERE (b.blocker_id = follower_id AND b.blocked_id = $1::varchar)
+                OR (b.blocker_id = $1::varchar AND b.blocked_id = follower_id)
+          )
        RETURNING id`,
       [post.authorId, NotificationType.FOLLOWED_USER_POST, post.id],
     );

@@ -7,6 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository, SelectQueryBuilder } from 'typeorm';
 import { FeedPage } from '../common/types/feed-page';
+import { BlocksService } from '../blocks/blocks.service';
 import { FollowsService } from '../follows/follows.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { Sector } from '../stocks/entities/sector.entity';
@@ -50,6 +51,7 @@ export class PostsService {
     private readonly mentionsService: MentionsService,
     private readonly dataSource: DataSource,
     private readonly notificationsService: NotificationsService,
+    private readonly blocksService: BlocksService,
   ) {}
 
   async create(authorId: string, dto: CreatePostDto): Promise<Post> {
@@ -105,10 +107,10 @@ export class PostsService {
     });
     // After commit, so followers are never alerted about a rolled-back post.
     this.notificationsService.onPostCreated(saved);
-    return this.findOne(saved.id);
+    return this.findOne(saved.id, authorId);
   }
 
-  async findOne(id: string): Promise<Post> {
+  async findOne(id: string, viewerId: string): Promise<Post> {
     const post = await this.postsRepository.findOne({
       where: { id },
       relations: POST_RELATIONS,
@@ -116,13 +118,18 @@ export class PostsService {
     if (!post) {
       throw new NotFoundException(`Post ${id} not found`);
     }
+    await this.blocksService.assertCanSeeAuthor(
+      viewerId,
+      post.authorId,
+      `Post ${id} not found`,
+    );
     this.stripAuthor(post);
     await this.mentionsService.attachToPosts([post]);
     return post;
   }
 
   async update(id: string, actorId: string, dto: UpdatePostDto): Promise<Post> {
-    const post = await this.findOne(id);
+    const post = await this.findOne(id, actorId);
 
     if (post.authorId !== actorId) {
       throw new ForbiddenException('You can only edit your own posts');
@@ -171,7 +178,7 @@ export class PostsService {
         );
       }
     });
-    return this.findOne(id);
+    return this.findOne(id, actorId);
   }
 
   // Paginated feed. Modes:
@@ -192,7 +199,7 @@ export class PostsService {
     if (filter === EMPTY_FEED) {
       return this.emptyFeed(limit);
     }
-    return this.loadFeed(filter, limit, direction, cursor);
+    return this.loadFeed(filter, limit, direction, cursor, viewerId);
   }
 
   private async followingFeed(
@@ -209,7 +216,13 @@ export class PostsService {
     ]);
 
     if (!authorIds.length && !sectorIds.length && !stockIds.length) {
-      const latest = await this.loadFeed(null, limit, direction, cursor);
+      const latest = await this.loadFeed(
+        null,
+        limit,
+        direction,
+        cursor,
+        viewerId,
+      );
       return { ...latest, fallback: true };
     }
 
@@ -218,9 +231,10 @@ export class PostsService {
       limit,
       direction,
       cursor,
+      viewerId,
     );
     if (matched.items.length === 0 && !cursor) {
-      const latest = await this.loadFeed(null, limit, direction);
+      const latest = await this.loadFeed(null, limit, direction, undefined, viewerId);
       return { ...latest, fallback: true };
     }
     return matched;
@@ -230,7 +244,8 @@ export class PostsService {
     filter: FeedFilter | null,
     limit: number,
     direction: 'ASC' | 'DESC',
-    cursor?: string,
+    cursor: string | undefined,
+    viewerId: string,
   ): Promise<FeedPage<Post>> {
     const qb = this.postsRepository
       .createQueryBuilder('post')
@@ -241,6 +256,10 @@ export class PostsService {
       .leftJoinAndSelect('stock.sectors', 'stockSectors');
 
     this.applyFeedFilter(qb, filter);
+    const hiddenIds = await this.blocksService.hiddenAuthorIds(viewerId);
+    if (hiddenIds.length) {
+      qb.andWhere('post.author_id NOT IN (:...hiddenIds)', { hiddenIds });
+    }
     this.applyCursor(qb, cursor, direction);
     qb.orderBy('post.created_at', direction)
       .addOrderBy('post.id', direction)

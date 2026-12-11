@@ -32,6 +32,7 @@ describe('NotificationsService events', () => {
     postsRepository as never,
     usersRepository as never,
     pushService as never,
+    { areBlocked: jest.fn().mockResolvedValue(false) } as never,
   );
 
   const comment = {
@@ -72,6 +73,22 @@ describe('NotificationsService events', () => {
     await flush();
 
     expect(postsRepository.findOne).not.toHaveBeenCalled();
+    expect(notifications.save).not.toHaveBeenCalled();
+  });
+
+  it('does not alert when commenter and owner are blocked', async () => {
+    const blocksService = { areBlocked: jest.fn().mockResolvedValue(true) };
+    const blocked = new NotificationsService(
+      notifications as never,
+      deviceTokens as never,
+      postsRepository as never,
+      usersRepository as never,
+      pushService as never,
+      blocksService as never,
+    );
+    postsRepository.findOne.mockResolvedValue({ id: 'p-1', authorId: 'owner' });
+    blocked.onCommentCreated(comment);
+    await flush();
     expect(notifications.save).not.toHaveBeenCalled();
   });
 

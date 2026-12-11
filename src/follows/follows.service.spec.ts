@@ -34,6 +34,7 @@ describe('FollowsService follower counts', () => {
     stocksRepository as never,
     sectorsRepository as never,
     notificationsService as never,
+    { areBlocked: jest.fn().mockResolvedValue(false) } as never,
   );
 
   beforeEach(() => {
@@ -74,6 +75,23 @@ describe('FollowsService follower counts', () => {
     expect(userFollows.query).toHaveBeenCalledWith(
       expect.stringContaining('UPDATE "users"'),
       [-1, 'user-2'],
+    );
+  });
+
+  it('rejects following a blocked user', async () => {
+    const blocks = { areBlocked: jest.fn().mockResolvedValue(true) };
+    const blockedService = new FollowsService(
+      userFollows as never,
+      stockFollows as never,
+      sectorFollows as never,
+      usersRepository as never,
+      stocksRepository as never,
+      sectorsRepository as never,
+      notificationsService as never,
+      blocks as never,
+    );
+    await expect(blockedService.followUser('user-1', 'user-2')).rejects.toThrow(
+      'You cannot follow this user',
     );
   });
 

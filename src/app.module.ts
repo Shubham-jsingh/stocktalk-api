@@ -5,6 +5,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
+import { BlocksModule } from './blocks/blocks.module';
+import { UserBlock } from './blocks/entities/user-block.entity';
 import { FirebaseAuthGuard } from './auth/guards/firebase-auth.guard';
 import { SectorFollow } from './follows/entities/sector-follow.entity';
 import { StockFollow } from './follows/entities/stock-follow.entity';
@@ -16,6 +18,7 @@ import { Comment } from './posts/entities/comment.entity';
 import { CommentMention } from './posts/entities/comment-mention.entity';
 import { PostReaction } from './posts/entities/post-reaction.entity';
 import { PostMention } from './posts/entities/post-mention.entity';
+import { PostReport } from './posts/entities/post-report.entity';
 import { Post } from './posts/entities/post.entity';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PostsModule } from './posts/posts.module';
@@ -56,7 +59,9 @@ import { UsersModule } from './users/users.module';
             UserFollow,
             StockFollow,
             SectorFollow,
+            UserBlock,
             Post,
+            PostReport,
             PostMention,
             PostReaction,
             Comment,
@@ -73,6 +78,7 @@ import { UsersModule } from './users/users.module';
     UsersModule,
     StocksModule,
     FollowsModule,
+    BlocksModule,
     PostsModule,
     NotificationsModule,
   ],

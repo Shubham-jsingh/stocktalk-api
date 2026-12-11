@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, In, Repository } from 'typeorm';
+import { BlocksService } from '../blocks/blocks.service';
 import { User } from '../users/entities/user.entity';
 import { CommentMention } from './entities/comment-mention.entity';
 import { Comment } from './entities/comment.entity';
@@ -21,6 +22,7 @@ export class MentionsService {
     private readonly postMentions: Repository<PostMention>,
     @InjectRepository(CommentMention)
     private readonly commentMentions: Repository<CommentMention>,
+    private readonly blocksService: BlocksService,
   ) {}
 
   async resolveIds(
@@ -52,6 +54,7 @@ export class MentionsService {
     if (missing.length) {
       throw new NotFoundException(`User ${missing[0]} not found`);
     }
+    await this.blocksService.assertCanMention(authorId, unique);
     return unique;
   }
 

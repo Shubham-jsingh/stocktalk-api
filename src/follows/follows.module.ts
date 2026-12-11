@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { BlocksModule } from '../blocks/blocks.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Sector } from '../stocks/entities/sector.entity';
@@ -21,6 +22,7 @@ import { FollowsService } from './follows.service';
       Sector,
     ]),
     NotificationsModule,
+    BlocksModule,
   ],
   controllers: [FollowsController],
   providers: [FollowsService],
