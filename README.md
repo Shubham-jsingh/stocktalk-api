@@ -596,7 +596,7 @@ stocktalk-api/
 ### Data model (tables)
 
 ```
-users        — accounts + profile
+users        — accounts + profile; deletion_status, deletion_requested_at, scheduled_deletion_date
 sectors      — predefined market sectors
 stocks       — predefined tickers (-> sector)
 user_follows   — follower_id -> followee_id (real foreign keys)
@@ -654,6 +654,8 @@ Authorization: Bearer <firebase-id-token>
 ```
 
 On the first authenticated request, the API creates a `users` row with `id = uid` if it does not exist.
+
+If that row is `PENDING_DELETION` and this token is a new sign-in (`auth_time` later than `deletionRequestedAt`), the API sets the account back to `ACTIVE` and clears the deletion timestamps. Refreshing the same session does not cancel a deletion request. A `DELETED` account is rejected.
 
 ### `GET /auth/me` (protected)
 
@@ -754,6 +756,23 @@ gcloud storage buckets update gs://YOUR_BUCKET_NAME \
 
 ---
 
+## GCP environments (dev + prod)
+
+Two isolated setups:
+
+- **Dev:** GCP project `tradefeedapi` (Cloud Run `stocktalk-api`, SQL `stocktalk-db`, bucket `stocktalk-uploads`)
+- **Prod:** GCP project `nabzprodapi` (Cloud Run `nabz-api`, SQL `nabz-db`, bucket `nabz-uploads`)
+
+Short reference: [`docs/environments.md`](docs/environments.md). Full prod bootstrap (every command): [`docs/setup.md`](docs/setup.md).
+
+```bash
+# Dev deploy
+gcloud builds submit --config cloudbuild.yaml --project=tradefeedapi
+
+# Prod deploy
+gcloud builds submit --config cloudbuild.prod.yaml --project=nabzprodapi
+```
+
 ## GCP setup (Cloud Run)
 
 ### 1. Create a GCS bucket
@@ -802,15 +821,10 @@ gcloud run services update stocktalk-api \
 
 ### 5. Deploy
 
-```bash
-gcloud builds submit \
-  --tag asia-south1-docker.pkg.dev/tradefeedapi/stocktalk/stocktalk-api:latest \
-  --project=tradefeedapi
+Prefer Cloud Build (sets Cloud SQL, `INSTANCE_CONNECTION_NAME`, and env automatically). See `docs/setup.md`.
 
-gcloud run deploy stocktalk-api \
-  --image=asia-south1-docker.pkg.dev/tradefeedapi/stocktalk/stocktalk-api:latest \
-  --region=asia-south1 \
-  --project=tradefeedapi
+```bash
+gcloud builds submit --config cloudbuild.yaml --project=tradefeedapi
 ```
 
 ---
@@ -830,6 +844,7 @@ New migration files:
 - `src/database/migrations/1756900000000-FollowTablesAndFeedIndexes.ts` — drops mock `follows` rows, creates `user_follows` / `stock_follows` / `sector_follows`, and adds feed indexes on `posts` and `comments`
 - `src/database/migrations/1757000000000-MoveAboutMarketCapToStocks.ts` — moves `about` and `market_cap` from `sectors` to `stocks`
 - `src/database/migrations/1757100000000-PostAndCommentMentions.ts` — `post_mentions` and `comment_mentions`
+- `src/database/migrations/1757500000000-AddUserSoftDelete.ts` — `users.deletion_status`, `deletion_requested_at`, `scheduled_deletion_date`, and partial unique indexes on `email` and `username` (unique only while status is not `DELETED`)
 
 - `stock_sectors` (`stock_id`, `sector_id`) and copies existing `stocks.sector_id`
 - `stocks.about`, `stocks.market_cap`

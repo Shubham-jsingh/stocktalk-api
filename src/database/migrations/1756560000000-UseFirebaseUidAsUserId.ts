@@ -27,42 +27,8 @@ export class UseFirebaseUidAsUserId1756560000000 implements MigrationInterface {
       ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "firebase_uid" character varying
     `);
 
-    await queryRunner.query(`
-      UPDATE posts SET author_id = u.firebase_uid
-      FROM users u
-      WHERE posts.author_id::text = u.id::text
-        AND u.firebase_uid IS NOT NULL
-    `);
-    await queryRunner.query(`
-      UPDATE comments SET author_id = u.firebase_uid
-      FROM users u
-      WHERE comments.author_id::text = u.id::text
-        AND u.firebase_uid IS NOT NULL
-    `);
-    await queryRunner.query(`
-      UPDATE post_reactions SET user_id = u.firebase_uid
-      FROM users u
-      WHERE post_reactions.user_id::text = u.id::text
-        AND u.firebase_uid IS NOT NULL
-    `);
-    await queryRunner.query(`
-      UPDATE follows SET user_id = u.firebase_uid
-      FROM users u
-      WHERE follows.user_id::text = u.id::text
-        AND u.firebase_uid IS NOT NULL
-    `);
-    await queryRunner.query(`
-      UPDATE follows SET target_id = u.firebase_uid
-      FROM users u
-      WHERE follows.target_type = 'user'
-        AND follows.target_id::text = u.id::text
-        AND u.firebase_uid IS NOT NULL
-    `);
-    await queryRunner.query(`
-      UPDATE users SET id = firebase_uid
-      WHERE firebase_uid IS NOT NULL AND id::text <> firebase_uid
-    `);
-
+  // Widen to varchar before copying firebase_uid into FK columns (required on
+  // empty DBs too — Postgres type-checks the UPDATE even when no rows match).
     await queryRunner.query(
       `ALTER TABLE "users" ALTER COLUMN "id" TYPE character varying USING id::text`,
     );
@@ -81,6 +47,42 @@ export class UseFirebaseUidAsUserId1756560000000 implements MigrationInterface {
     await queryRunner.query(
       `ALTER TABLE "follows" ALTER COLUMN "target_id" TYPE character varying USING target_id::text`,
     );
+
+    await queryRunner.query(`
+      UPDATE posts SET author_id = u.firebase_uid
+      FROM users u
+      WHERE posts.author_id = u.id::text
+        AND u.firebase_uid IS NOT NULL
+    `);
+    await queryRunner.query(`
+      UPDATE comments SET author_id = u.firebase_uid
+      FROM users u
+      WHERE comments.author_id = u.id::text
+        AND u.firebase_uid IS NOT NULL
+    `);
+    await queryRunner.query(`
+      UPDATE post_reactions SET user_id = u.firebase_uid
+      FROM users u
+      WHERE post_reactions.user_id = u.id::text
+        AND u.firebase_uid IS NOT NULL
+    `);
+    await queryRunner.query(`
+      UPDATE follows SET user_id = u.firebase_uid
+      FROM users u
+      WHERE follows.user_id = u.id::text
+        AND u.firebase_uid IS NOT NULL
+    `);
+    await queryRunner.query(`
+      UPDATE follows SET target_id = u.firebase_uid
+      FROM users u
+      WHERE follows.target_type = 'user'
+        AND follows.target_id = u.id::text
+        AND u.firebase_uid IS NOT NULL
+    `);
+    await queryRunner.query(`
+      UPDATE users SET id = firebase_uid
+      WHERE firebase_uid IS NOT NULL AND id <> firebase_uid
+    `);
 
     await queryRunner.query(
       `ALTER TABLE "posts" ADD CONSTRAINT "FK_posts_author_id" FOREIGN KEY ("author_id") REFERENCES "users"("id") ON DELETE CASCADE`,
