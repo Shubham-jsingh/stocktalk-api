@@ -1,4 +1,5 @@
 import {
+  Column,
   CreateDateColumn,
   Entity,
   Index,
@@ -7,6 +8,12 @@ import {
   PrimaryColumn,
 } from 'typeorm';
 import { User } from '../../users/entities/user.entity';
+
+// Which of the followee's posts alert the follower.
+export enum NotificationLevel {
+  ALL = 'all',
+  NONE = 'none',
+}
 
 @Entity('user_follows')
 @Index(['followeeId'])
@@ -24,6 +31,14 @@ export class UserFollow {
   @ManyToOne(() => User, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'followee_id' })
   followee: User;
+
+  @Column({
+    name: 'notification_level',
+    type: 'enum',
+    enum: NotificationLevel,
+    default: NotificationLevel.ALL,
+  })
+  notificationLevel: NotificationLevel;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

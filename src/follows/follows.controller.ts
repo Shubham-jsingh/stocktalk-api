@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Delete,
   Get,
@@ -6,10 +7,12 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
 } from '@nestjs/common';
 import { GetUser } from '../auth/decorators/get-user.decorator';
 import type { AuthUser } from '../auth/interfaces/auth-user';
+import { UpdateNotificationLevelDto } from './dto/update-notification-level.dto';
 import { FollowsService } from './follows.service';
 
 @Controller('follows')
@@ -61,6 +64,19 @@ export class FollowsController {
     @Param('targetUserId') targetUserId: string,
   ) {
     return this.followsService.followUser(auth.uid, targetUserId);
+  }
+
+  @Patch('users/:targetUserId/notifications')
+  setNotificationLevel(
+    @GetUser() auth: AuthUser,
+    @Param('targetUserId') targetUserId: string,
+    @Body() dto: UpdateNotificationLevelDto,
+  ) {
+    return this.followsService.setNotificationLevel(
+      auth.uid,
+      targetUserId,
+      dto.level,
+    );
   }
 
   @Delete('users/:targetUserId')

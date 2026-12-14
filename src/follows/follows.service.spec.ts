@@ -1,3 +1,4 @@
+import { NotificationLevel } from './entities/user-follow.entity';
 import { FollowsService } from './follows.service';
 
 // Keep firebase-admin (ESM deps) out of the unit test.
@@ -15,12 +16,17 @@ describe('FollowsService follower counts', () => {
   const userFollows = {
     findOne: jest.fn(),
     save: jest.fn(),
+    update: jest.fn(),
     create: jest.fn((row) => row),
     delete: jest.fn(),
     query: jest.fn(),
     find: jest.fn(),
   };
-  const sectorFollows = { findOne: jest.fn(), query: jest.fn() };
+  const sectorFollows = {
+    findOne: jest.fn(),
+    query: jest.fn(),
+    find: jest.fn(),
+  };
   const usersRepository = { existsBy: jest.fn(), find: jest.fn() };
   const stocksRepository = { existsBy: jest.fn(), find: jest.fn() };
   const sectorsRepository = { existsBy: jest.fn(), find: jest.fn() };
@@ -112,5 +118,45 @@ describe('FollowsService follower counts', () => {
     });
     await service.followUser('user-1', 'user-2');
     expect(notificationsService.onUserFollowed).not.toHaveBeenCalled();
+  });
+
+  it('changes the notification level of only that follow', async () => {
+    userFollows.update.mockResolvedValue({ affected: 1 });
+
+    await expect(
+      service.setNotificationLevel('user-1', 'user-2', NotificationLevel.NONE),
+    ).resolves.toEqual({ level: 'none' });
+    expect(userFollows.update).toHaveBeenCalledWith(
+      { followerId: 'user-1', followeeId: 'user-2' },
+      { notificationLevel: 'none' },
+    );
+  });
+
+  it('rejects a notification level for someone you do not follow', async () => {
+    userFollows.update.mockResolvedValue({ affected: 0 });
+
+    await expect(
+      service.setNotificationLevel('user-1', 'user-2', NotificationLevel.NONE),
+    ).rejects.toThrow('You do not follow this user');
+  });
+
+  it('lists each followed user with their notification level', async () => {
+    stockFollows.find.mockResolvedValue([]);
+    sectorFollows.find.mockResolvedValue([]);
+    userFollows.find.mockResolvedValue([
+      { followeeId: 'user-2', notificationLevel: 'none' },
+      { followeeId: 'user-3', notificationLevel: 'all' },
+    ]);
+    usersRepository.find.mockResolvedValue([
+      { id: 'user-2', password: 'secret' },
+      { id: 'user-3', password: 'secret' },
+    ]);
+
+    const { users } = await service.listFollows('user-1');
+
+    expect(users).toEqual([
+      { id: 'user-2', notificationLevel: 'none' },
+      { id: 'user-3', notificationLevel: 'all' },
+    ]);
   });
 });
