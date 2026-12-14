@@ -4,20 +4,32 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository, SelectQueryBuilder } from 'typeorm';
+import {
+  clampPageLimit,
+  envPositiveInt,
+  lifetimePageSize,
+  POSTS_MAX_LIMIT_DEFAULT,
+} from '../common/list-limits';
 import { FeedPage } from '../common/types/feed-page';
 import { BlocksService } from '../blocks/blocks.service';
 import { FollowsService } from '../follows/follows.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { Sector } from '../stocks/entities/sector.entity';
 import { Stock } from '../stocks/entities/stock.entity';
-import { User } from '../users/entities/user.entity';
+import { DeletionStatus, User } from '../users/entities/user.entity';
 import { CreatePostDto } from './dto/create-post.dto';
 import { FeedOrder, FeedQueryDto, FeedType } from './dto/feed-query.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
+import { UserPostsQueryDto } from './dto/user-posts-query.dto';
 import { Post } from './entities/post.entity';
-import { decodeFeedCursor, encodeFeedCursor } from './feed-cursor';
+import {
+  decodeFeedCursor,
+  nextLifetimeCursor,
+  type FeedCursor,
+} from './feed-cursor';
 import { MentionsService } from './mentions.service';
 
 // Sentinel meaning "the filter matched nothing, return an empty page".
@@ -52,6 +64,7 @@ export class PostsService {
     private readonly dataSource: DataSource,
     private readonly notificationsService: NotificationsService,
     private readonly blocksService: BlocksService,
+    private readonly config: ConfigService,
   ) {}
 
   async create(authorId: string, dto: CreatePostDto): Promise<Post> {
@@ -187,24 +200,71 @@ export class PostsService {
   //  - following_sectors: posts in sectors the given user follows
   //  - following: posts from followed users, sectors, or stocks.
   //    If that set is empty, the latest posts overall are returned (fallback).
+  async listByAuthor(
+    authorId: string,
+    viewerId: string,
+    query: UserPostsQueryDto,
+  ): Promise<FeedPage<Post>> {
+    await this.ensureListedUser(authorId);
+    if (await this.blocksService.areBlocked(viewerId, authorId)) {
+      return this.emptyFeed(
+        clampPageLimit(query.limit, this.postsLifetimeMax()),
+      );
+    }
+    const direction = query.order === FeedOrder.ASC ? 'ASC' : 'DESC';
+    return this.loadFeed(
+      { authorIds: [authorId], authorsRequired: true },
+      query.limit,
+      direction,
+      query.cursor,
+      viewerId,
+    );
+  }
+
+  async incrementView(
+    postId: string,
+    viewerId: string,
+  ): Promise<{ id: string; viewCount: number }> {
+    const post = await this.postsRepository.findOne({
+      where: { id: postId },
+      select: { id: true, authorId: true },
+    });
+    if (!post) {
+      throw new NotFoundException(`Post ${postId} not found`);
+    }
+    await this.blocksService.assertCanSeeAuthor(
+      viewerId,
+      post.authorId,
+      `Post ${postId} not found`,
+    );
+
+    const rows: Array<{ view_count: number }> = await this.postsRepository.query(
+      `UPDATE "posts" SET view_count = view_count + 1 WHERE id = $1 RETURNING view_count`,
+      [postId],
+    );
+    return { id: postId, viewCount: Number(rows[0]?.view_count ?? 0) };
+  }
+
   async feed(viewerId: string, query: FeedQueryDto): Promise<FeedPage<Post>> {
-    const { feed, limit, sectorIds, stockIds, order, cursor } = query;
+    const { feed, sectorIds, stockIds, order, cursor } = query;
     const direction = order === FeedOrder.ASC ? 'ASC' : 'DESC';
 
     if (feed === FeedType.FOLLOWING) {
-      return this.followingFeed(viewerId, limit, direction, cursor);
+      return this.followingFeed(viewerId, query.limit, direction, cursor);
     }
 
     const filter = await this.buildFeedFilter(feed, viewerId, sectorIds, stockIds);
     if (filter === EMPTY_FEED) {
-      return this.emptyFeed(limit);
+      return this.emptyFeed(
+        clampPageLimit(query.limit, this.postsLifetimeMax()),
+      );
     }
-    return this.loadFeed(filter, limit, direction, cursor, viewerId);
+    return this.loadFeed(filter, query.limit, direction, cursor, viewerId);
   }
 
   private async followingFeed(
     viewerId: string,
-    limit: number,
+    requestedLimit: number,
     direction: 'ASC' | 'DESC',
     cursor?: string,
   ): Promise<FeedPage<Post>> {
@@ -218,7 +278,7 @@ export class PostsService {
     if (!authorIds.length && !sectorIds.length && !stockIds.length) {
       const latest = await this.loadFeed(
         null,
-        limit,
+        requestedLimit,
         direction,
         cursor,
         viewerId,
@@ -228,13 +288,19 @@ export class PostsService {
 
     const matched = await this.loadFeed(
       { authorIds, sectorIds, stockIds },
-      limit,
+      requestedLimit,
       direction,
       cursor,
       viewerId,
     );
     if (matched.items.length === 0 && !cursor) {
-      const latest = await this.loadFeed(null, limit, direction, undefined, viewerId);
+      const latest = await this.loadFeed(
+        null,
+        requestedLimit,
+        direction,
+        undefined,
+        viewerId,
+      );
       return { ...latest, fallback: true };
     }
     return matched;
@@ -242,11 +308,19 @@ export class PostsService {
 
   private async loadFeed(
     filter: FeedFilter | null,
-    limit: number,
+    requestedLimit: number,
     direction: 'ASC' | 'DESC',
     cursor: string | undefined,
     viewerId: string,
   ): Promise<FeedPage<Post>> {
+    const parsed = this.parseCursor(cursor);
+    const lifetimeMax = this.postsLifetimeMax();
+    const consumed = parsed?.consumed ?? 0;
+    const limit = lifetimePageSize(requestedLimit, consumed, lifetimeMax);
+    if (limit <= 0) {
+      return this.emptyFeed(0);
+    }
+
     const qb = this.postsRepository
       .createQueryBuilder('post')
       .leftJoinAndSelect('post.author', 'author')
@@ -260,7 +334,7 @@ export class PostsService {
     if (hiddenIds.length) {
       qb.andWhere('post.author_id NOT IN (:...hiddenIds)', { hiddenIds });
     }
-    this.applyCursor(qb, cursor, direction);
+    this.applyCursor(qb, parsed, direction);
     qb.orderBy('post.created_at', direction)
       .addOrderBy('post.id', direction)
       .take(limit + 1);
@@ -273,8 +347,12 @@ export class PostsService {
     return {
       items,
       limit,
-      nextCursor:
-        hasMore && last ? encodeFeedCursor(last.createdAt, last.id) : null,
+      nextCursor: nextLifetimeCursor(
+        last,
+        consumed + items.length,
+        lifetimeMax,
+        hasMore,
+      ),
     };
   }
 
@@ -313,19 +391,24 @@ export class PostsService {
     });
   }
 
-  private applyCursor(
-    qb: SelectQueryBuilder<Post>,
-    cursor: string | undefined,
-    direction: 'ASC' | 'DESC',
-  ): void {
+  private parseCursor(cursor?: string): FeedCursor | undefined {
     if (!cursor) {
-      return;
+      return undefined;
     }
-    let parsed: { createdAt: string; id: string };
     try {
-      parsed = decodeFeedCursor(cursor);
+      return decodeFeedCursor(cursor);
     } catch {
       throw new BadRequestException('Invalid cursor');
+    }
+  }
+
+  private applyCursor(
+    qb: SelectQueryBuilder<Post>,
+    parsed: FeedCursor | undefined,
+    direction: 'ASC' | 'DESC',
+  ): void {
+    if (!parsed) {
+      return;
     }
     const op = direction === 'ASC' ? '>' : '<';
     qb.andWhere(`(post.created_at, post.id) ${op} (:cursorAt, :cursorId)`, {
@@ -342,6 +425,7 @@ export class PostsService {
     if (post.author) {
       delete (post.author as { password?: string | null }).password;
     }
+    post.viewCount = Number(post.viewCount ?? 0);
     return post;
   }
 
@@ -382,9 +466,27 @@ export class PostsService {
     return { sectorIds: narrowed, stockIds };
   }
 
+  private postsLifetimeMax(): number {
+    return envPositiveInt(
+      this.config,
+      'POSTS_MAX_LIMIT',
+      POSTS_MAX_LIMIT_DEFAULT,
+    );
+  }
+
   private async ensureUser(userId: string): Promise<void> {
     const exists = await this.usersRepository.existsBy({ id: userId });
     if (!exists) {
+      throw new NotFoundException(`User ${userId} not found`);
+    }
+  }
+
+  private async ensureListedUser(userId: string): Promise<void> {
+    const user = await this.usersRepository.findOne({
+      where: { id: userId },
+      select: { id: true, deletionStatus: true },
+    });
+    if (!user || user.deletionStatus === DeletionStatus.DELETED) {
       throw new NotFoundException(`User ${userId} not found`);
     }
   }

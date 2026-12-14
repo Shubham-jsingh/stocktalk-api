@@ -19,8 +19,8 @@ export class NotificationsQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(50)
-  limit: number = 20;
+  @Max(1000)
+  limit: number = 50;
 }
 
 // Omit both ids and postIds to mark every notification as read.

@@ -29,6 +29,14 @@ export class PostsController {
     return this.postsService.feed(auth.uid, query);
   }
 
+  @HttpPost(':id/views')
+  incrementView(
+    @GetUser() auth: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.postsService.incrementView(id, auth.uid);
+  }
+
   @Get(':id')
   findOne(@GetUser() auth: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.postsService.findOne(id, auth.uid);

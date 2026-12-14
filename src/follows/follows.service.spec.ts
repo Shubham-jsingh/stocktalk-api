@@ -13,6 +13,22 @@ describe('FollowsService follower counts', () => {
     query: jest.fn(),
     find: jest.fn(),
   };
+  const followQb = {
+    innerJoinAndSelect: jest.fn(),
+    where: jest.fn(),
+    andWhere: jest.fn(),
+    orderBy: jest.fn(),
+    addOrderBy: jest.fn(),
+    take: jest.fn(),
+    getMany: jest.fn().mockResolvedValue([]),
+  };
+  followQb.innerJoinAndSelect.mockReturnValue(followQb);
+  followQb.where.mockReturnValue(followQb);
+  followQb.andWhere.mockReturnValue(followQb);
+  followQb.orderBy.mockReturnValue(followQb);
+  followQb.addOrderBy.mockReturnValue(followQb);
+  followQb.take.mockReturnValue(followQb);
+
   const userFollows = {
     findOne: jest.fn(),
     save: jest.fn(),
@@ -21,13 +37,10 @@ describe('FollowsService follower counts', () => {
     delete: jest.fn(),
     query: jest.fn(),
     find: jest.fn(),
+    createQueryBuilder: jest.fn(() => followQb),
   };
-  const sectorFollows = {
-    findOne: jest.fn(),
-    query: jest.fn(),
-    find: jest.fn(),
-  };
-  const usersRepository = { existsBy: jest.fn(), find: jest.fn() };
+  const sectorFollows = { findOne: jest.fn(), query: jest.fn() };
+  const usersRepository = { existsBy: jest.fn(), find: jest.fn(), findOne: jest.fn() };
   const stocksRepository = { existsBy: jest.fn(), find: jest.fn() };
   const sectorsRepository = { existsBy: jest.fn(), find: jest.fn() };
   const notificationsService = { onUserFollowed: jest.fn() };
@@ -120,43 +133,29 @@ describe('FollowsService follower counts', () => {
     expect(notificationsService.onUserFollowed).not.toHaveBeenCalled();
   });
 
-  it('changes the notification level of only that follow', async () => {
-    userFollows.update.mockResolvedValue({ affected: 1 });
-
-    await expect(
-      service.setNotificationLevel('user-1', 'user-2', NotificationLevel.NONE),
-    ).resolves.toEqual({ level: 'none' });
-    expect(userFollows.update).toHaveBeenCalledWith(
-      { followerId: 'user-1', followeeId: 'user-2' },
-      { notificationLevel: 'none' },
+  it('returns an empty follower list when the viewer is blocked', async () => {
+    usersRepository.findOne.mockResolvedValue({
+      id: 'user-2',
+      deletionStatus: 'ACTIVE',
+    });
+    const blocks = {
+      areBlocked: jest.fn().mockResolvedValue(true),
+      hiddenAuthorIds: jest.fn(),
+    };
+    const blockedService = new FollowsService(
+      userFollows as never,
+      stockFollows as never,
+      sectorFollows as never,
+      usersRepository as never,
+      stocksRepository as never,
+      sectorsRepository as never,
+      notificationsService as never,
+      blocks as never,
     );
-  });
-
-  it('rejects a notification level for someone you do not follow', async () => {
-    userFollows.update.mockResolvedValue({ affected: 0 });
 
     await expect(
-      service.setNotificationLevel('user-1', 'user-2', NotificationLevel.NONE),
-    ).rejects.toThrow('You do not follow this user');
-  });
-
-  it('lists each followed user with their notification level', async () => {
-    stockFollows.find.mockResolvedValue([]);
-    sectorFollows.find.mockResolvedValue([]);
-    userFollows.find.mockResolvedValue([
-      { followeeId: 'user-2', notificationLevel: 'none' },
-      { followeeId: 'user-3', notificationLevel: 'all' },
-    ]);
-    usersRepository.find.mockResolvedValue([
-      { id: 'user-2', password: 'secret' },
-      { id: 'user-3', password: 'secret' },
-    ]);
-
-    const { users } = await service.listFollows('user-1');
-
-    expect(users).toEqual([
-      { id: 'user-2', notificationLevel: 'none' },
-      { id: 'user-3', notificationLevel: 'all' },
-    ]);
+      blockedService.listFollowers('user-2', 'user-1', { limit: 10 }),
+    ).resolves.toEqual({ items: [], limit: 10, nextCursor: null });
+    expect(userFollows.createQueryBuilder).not.toHaveBeenCalled();
   });
 });

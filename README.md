@@ -130,6 +130,10 @@ DB_NAME=stocktalk
 
 # Auto-create tables from entities. DEV ONLY — use migrations in production.
 DB_SYNCHRONIZE=true
+
+POSTS_MAX_LIMIT=200
+NOTIFICATIONS_MAX_LIMIT=50
+NOTIFICATIONS_MAX_AGE_DAYS=5
 ```
 
 ---
@@ -166,6 +170,9 @@ stocktalk-api running on http://localhost:3000
 | `GET    /users/check-username?username=`       | Check if a username is available         |
 | `GET    /users/search?q=`                      | Search users by username or name (prefix, min 3 chars) |
 | `GET    /users/:id`                            | Get a user's details (includes `followerCount`) |
+| `GET    /users/:id/posts`                      | Paginated posts by that user (empty if blocked) |
+| `GET    /users/:id/followers`                  | Users who follow this profile (empty if blocked) |
+| `GET    /users/:id/following`                  | Users this profile follows (empty if blocked) |
 | `PATCH  /users/me`                             | Edit the logged-in user's profile        |
 | `POST   /users/me/deletion`                    | Start the 30-day account deletion grace period |
 | `GET    /stocks?page=&limit=&sectorId=&sector=` | Paginated stocks (optional sector filter) |
@@ -186,8 +193,9 @@ stocktalk-api running on http://localhost:3000
 | `DELETE /follows/users/:targetUserId`          | Unfollow another user                    |
 | `PATCH  /follows/users/:targetUserId/notifications` | Turn alerts for their new posts on or off: `{ "level": "all" \| "none" }`. `404` if you don't follow them |
 | `POST   /posts`                                | Create a post                            |
-| `GET    /posts?feed=&sectorIds=&stockIds=&order=&page=&limit=` | Paginated feed. Following modes use the token user |
-| `GET    /posts/:id`                            | Get a single post                        |
+| `GET    /posts?feed=&sectorIds=&stockIds=&order=&cursor=&limit=` | Paginated feed. At most `POSTS_MAX_LIMIT` posts across all pages (default 200) |
+| `GET    /posts/:id`                            | Get a single post (includes `viewCount`) |
+| `POST   /posts/:id/views`                      | Increment that post's view count         |
 | `PATCH  /posts/:id`                            | Edit a post (author only)                |
 | `POST   /posts/:postId/like`                   | Like a post                              |
 | `POST   /posts/:postId/dislike`                | Dislike a post                           |
@@ -198,6 +206,7 @@ stocktalk-api running on http://localhost:3000
 | `POST   /posts/:postId/reports`                | Report a post (reason + message)         |
 | `GET    /admin/post-reports?status=&page=&limit=` | Admin: list post reports              |
 | `PATCH  /admin/post-reports/:id`               | Admin: set report status                 |
+| `GET    /notifications?limit=&cursor=`         | Alerts: last `NOTIFICATIONS_MAX_AGE_DAYS` days, at most `NOTIFICATIONS_MAX_LIMIT` total |
 | `GET    /blocks`                               | Users you blocked                        |
 | `POST   /blocks/users/:targetUserId`           | Block a user (hides content both ways)   |
 | `DELETE /blocks/users/:targetUserId`           | Unblock a user                           |
@@ -275,7 +284,29 @@ Returns `200` with the user, or `404` if not found. `followerCount` is how many 
 }
 ```
 
-If you have a **block relationship** with that user (either direction), the API does **not** return email, bio, links, or posts. You get a preview:
+#### User posts — `GET /users/:id/posts`
+
+Same cursor pagination as the feed (`order`, `limit`, `cursor`). Across all pages you can load at most **`POSTS_MAX_LIMIT`** posts (default **200**). After that `nextCursor` is `null`.
+
+If you have a **block relationship** with that user (either direction), the response is an empty page (`items: []`) — not a 404. Unknown or deleted user is `404`.
+
+```bash
+curl "http://localhost:3000/users/<firebase-uid>/posts?order=desc&limit=20" \
+  -H "Authorization: Bearer <firebase-id-token>"
+```
+
+#### Followers & following — `GET /users/:id/followers` · `GET /users/:id/following`
+
+Anyone signed in can list another user's **followers** (people who follow them) or **following** (people they follow). These lists are normal cursor pages (`limit` default 10, max 50 per request) with **no** 200-item lifetime cap — keep passing `nextCursor` until it is `null`. Users you have a block relationship with are omitted from the lists. If you are blocked with the profile owner, both endpoints return an empty page.
+
+```bash
+curl "http://localhost:3000/users/<firebase-uid>/followers?limit=20" \
+  -H "Authorization: Bearer <firebase-id-token>"
+curl "http://localhost:3000/users/<firebase-uid>/following?limit=20" \
+  -H "Authorization: Bearer <firebase-id-token>"
+```
+
+If you have a **block relationship** with that user (either direction), `GET /users/:id` does **not** return email, bio, links, or posts. You get a preview:
 
 ```json
 {
@@ -441,8 +472,10 @@ Unknown user/stock/sector returns `404`; following yourself returns `400`.
 
 ### Posts
 
-Posts carry denormalized `likeCount`, `dislikeCount`, and `commentCount` so
+Posts carry denormalized `likeCount`, `dislikeCount`, `commentCount`, and `viewCount` so
 feeds and "how many likes" reads never need aggregate queries.
+
+Call `POST /posts/:id/views` when a client opens a post. Blocked viewers get `404` (same as `GET /posts/:id`). Returns `{ "id", "viewCount" }`.
 
 ```bash
 # Create a post (author is the Firebase user).
@@ -471,6 +504,8 @@ curl -X PATCH http://localhost:3000/posts/<postId> \
 
 `GET /posts?feed=<mode>&sectorIds=<id>,<id>&stockIds=<id>&order=desc&limit=10&cursor=<opaque>`
 
+`limit` defaults to 10 (how many posts **this request** returns). **`POSTS_MAX_LIMIT`** (default **200**) is a **lifetime cap for that paging session**: all pages combined never return more than 200 posts. Example: 250 posts in the DB, `limit=10` → 20 pages (200 posts), then `nextCursor` is `null` even though 50 remain. The same cap applies to `GET /users/:id/posts`. You must pass `nextCursor` as `cursor`; a request with no cursor starts a new session from the newest posts.
+
 Every feed call needs `Authorization: Bearer <firebase-id-token>`. Following modes use that token's user. There is no `userId` query parameter. The feed uses **cursor pagination** (keyset on `createdAt` + `id`), not page offsets. Pass `nextCursor` from the previous response as `cursor`. Omit `cursor` for the first page.
 
 | `feed` mode          | Returns                                            |
@@ -488,7 +523,7 @@ Response when the followed feed has matches:
 
 ```json
 {
-  "items": [ { "id": "...", "title": "...", "sectorId": "...", "stockId": "...", "likeCount": 0, "createdAt": "..." } ],
+  "items": [ { "id": "...", "title": "...", "sectorId": "...", "stockId": "...", "likeCount": 0, "dislikeCount": 0, "commentCount": 0, "viewCount": 0, "createdAt": "..." } ],
   "limit": 10,
   "nextCursor": "opaque-or-null"
 }
@@ -527,7 +562,9 @@ curl -X POST   http://localhost:3000/posts/<postId>/dislike  -H "Authorization: 
 curl -X DELETE http://localhost:3000/posts/<postId>/like     -H "Authorization: Bearer <firebase-id-token>"
 curl -X DELETE http://localhost:3000/posts/<postId>/reaction -H "Authorization: Bearer <firebase-id-token>"
 # each returns: { postId, userId, reaction, likeCount, dislikeCount }
-# Posts also expose likeCount, dislikeCount, commentCount on GET /posts and GET /posts/:id
+# Posts also expose likeCount, dislikeCount, commentCount, viewCount on GET /posts and GET /posts/:id
+curl -X POST http://localhost:3000/posts/<postId>/views -H "Authorization: Bearer <firebase-id-token>"
+# -> { "id": "<postId>", "viewCount": 12 }
 ```
 
 ### Comments & replies (one level deep)
@@ -551,6 +588,15 @@ curl "http://localhost:3000/posts/<postId>/comments?page=1&limit=10"
 ```
 
 Each comment and reply includes `mentions` (same shape as on posts). Use `GET /users/search?q=` for the @ picker, then pass `mentionedUserIds`. Same rules as posts: max 3 unique users, no self-mention, unknown ids are `404`. You cannot mention a user you have a block relationship with (`400`).
+
+### Notifications — `GET /notifications`
+
+Returns the signed-in user's alerts, newest first. Only rows from the last **`NOTIFICATIONS_MAX_AGE_DAYS`** days (default **5**) are included, **and** you can load at most **`NOTIFICATIONS_MAX_LIMIT`** (default **50**) alerts across all pages of that session. Whichever bound is hit first wins: 20 alerts in 5 days → 20; 80 in 5 days → 50 then `nextCursor` is `null`. Older than 5 days are never returned.
+
+```bash
+curl "http://localhost:3000/notifications?limit=50" \
+  -H "Authorization: Bearer <firebase-id-token>"
+```
 
 ### Block a user
 
@@ -939,6 +985,7 @@ New migration files:
 - `src/database/migrations/1757100000000-PostAndCommentMentions.ts` — `post_mentions` and `comment_mentions`
 - `src/database/migrations/1757500000000-AddUserSoftDelete.ts` — `users.deletion_status`, `deletion_requested_at`, `scheduled_deletion_date`, and partial unique indexes on `email` and `username` (unique only while status is not `DELETED`)
 - `src/database/migrations/1757600000000-AddBlocksAndPostReports.ts` — `user_blocks`, `post_reports`
+- `src/database/migrations/1757700000000-AddPostViewCount.ts` — `posts.view_count`
 
 - `stock_sectors` (`stock_id`, `sector_id`) and copies existing `stocks.sector_id`
 - `stocks.about`, `stocks.market_cap`
