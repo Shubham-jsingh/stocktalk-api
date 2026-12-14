@@ -14,6 +14,7 @@ export class StorageController {
       auth.uid,
       dto.fileName,
       dto.contentType,
+      dto.type,
     );
   }
 }

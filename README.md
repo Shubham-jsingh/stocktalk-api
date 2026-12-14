@@ -764,9 +764,20 @@ Content-Type: application/json
 
 {
   "fileName": "photo.jpg",
-  "contentType": "image/jpeg"
+  "contentType": "image/jpeg",
+  "type": "post_image"
 }
 ```
+
+`type` picks the folder:
+
+| `type` | Saved as |
+|---|---|
+| `profile` | `profile/<userId>/<uuid>.jpg` |
+| `post_image` | `posts/images/<userId>/<uuid>.jpg` |
+| not sent (older app versions) | `uploads/<userId>/<uuid>.jpg` |
+
+Reserved for later: `posts/videos/<userId>/<videoId>/original.mp4` and `thumbnail.jpg`.
 
 Allowed `contentType` values: `image/jpeg`, `image/png`, `image/webp`, `image/gif`.
 
@@ -775,23 +786,42 @@ Allowed `contentType` values: `image/jpeg`, `image/png`, `image/webp`, `image/gi
 ```json
 {
   "uploadUrl": "https://storage.googleapis.com/...",
-  "objectName": "uploads/<userId>/<uuid>.jpg",
-  "publicUrl": "https://storage.googleapis.com/<bucket>/uploads/<userId>/<uuid>.jpg",
+  "objectName": "posts/images/<userId>/<uuid>.jpg",
+  "publicUrl": "https://storage.googleapis.com/<bucket>/posts/images/<userId>/<uuid>.jpg",
   "contentType": "image/jpeg",
+  "headers": {
+    "content-type": "image/jpeg",
+    "x-goog-content-length-range": "0,10485760",
+    "cache-control": "public, max-age=31536000, immutable"
+  },
   "expiresInSeconds": 900
 }
 ```
 
-**Android upload**
+**App upload** (send every header from `headers`, and no `Authorization` header)
 
 ```http
 PUT <uploadUrl>
 Content-Type: image/jpeg
+x-goog-content-length-range: 0,10485760
+Cache-Control: public, max-age=31536000, immutable
 
 <binary image data>
 ```
 
 Then save `publicUrl` in your post/profile record via the normal API.
+
+### Public read access (required for images to load)
+
+The app shows images straight from `publicUrl`, so anyone must be able to read a file.
+`legacyObjectReader` allows that without letting anyone list the bucket:
+
+```bash
+gcloud storage buckets add-iam-policy-binding gs://YOUR_BUCKET_NAME \
+  --member=allUsers \
+  --role=roles/storage.legacyObjectReader \
+  --project=YOUR_PROJECT
+```
 
 ### GCS bucket CORS (required for Android direct PUT)
 

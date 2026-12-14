@@ -15,7 +15,7 @@ substitutions:
   _SERVICE: stocktalk-api
   _CLOUD_SQL_CONNECTION: tradefeedapi:asia-south1:stocktalk-db
   _GCS_BUCKET: stocktalk-uploads
-  _FIREBASE_PROJECT_ID: tradefeed-2e60a
+  _FIREBASE_PROJECT_ID: tradefeedapi
   _DB_USERNAME: stocktalk
   _DB_NAME: stocktalk
   _DB_PASSWORD_SECRET: stocktalk-db-password

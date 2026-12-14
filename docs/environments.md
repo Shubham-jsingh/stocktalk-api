@@ -13,7 +13,7 @@ This API runs in two isolated GCP setups. **Never share** a database, bucket, or
 | PostgreSQL user | `stocktalk` | `nabz` |
 | GCS bucket | `stocktalk-uploads` | `nabz-uploads` |
 | Artifact Registry (Docker) | `stocktalk` | `nabz` |
-| Firebase project ID (typical) | `tradefeed-2e60a` | `nabzprodapi` (or your Firebase project ID; update `cloudbuild.prod.yaml` if different) |
+| Firebase project ID (typical) | `tradefeedapi` | `nabzprodapi` (or your Firebase project ID; update `cloudbuild.prod.yaml` if different) |
 | Cloud Build config | `cloudbuild.yaml` | `cloudbuild.prod.yaml` |
 | Secret Manager (DB password) | `stocktalk-db-password` | `nabz-db-password` |
 | `DB_SYNCHRONIZE` on Cloud Run | `false` | `false` |
