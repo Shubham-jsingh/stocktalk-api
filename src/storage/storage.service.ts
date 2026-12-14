@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { Storage, Bucket } from '@google-cloud/storage';
 import { randomUUID } from 'crypto';
 import { extname } from 'path';
+import { UploadType } from './dto/signed-url.dto';
 
 const ALLOWED_IMAGE_TYPES = new Set([
   'image/jpeg',
@@ -23,11 +24,21 @@ const CONTENT_TYPE_EXTENSIONS: Record<string, string> = {
   'image/gif': '.gif',
 };
 
+// Top-level folder per upload type; files sit in a folder per user below it.
+const UPLOAD_FOLDERS: Record<UploadType, string> = {
+  [UploadType.PROFILE]: 'profile',
+  [UploadType.POST_IMAGE]: 'posts/images',
+};
+
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
 export interface UploadSignedUrlResult {
   uploadUrl: string;
   objectName: string;
   publicUrl: string;
   contentType: string;
+  /** Send exactly these with the PUT: they are part of the signature. */
+  headers: Record<string, string>;
   expiresInSeconds: number;
 }
 
@@ -62,11 +73,22 @@ export class StorageService {
     userId: string,
     fileName: string,
     contentType: string,
+    type?: UploadType,
   ): Promise<UploadSignedUrlResult> {
     this.assertImageUpload(fileName, contentType);
 
     const extension = this.resolveExtension(fileName, contentType);
-    const objectName = `uploads/${userId}/${randomUUID()}${extension}`;
+    const folder = type ? UPLOAD_FOLDERS[type] : 'uploads';
+    const objectName = `${folder}/${userId}/${randomUUID()}${extension}`;
+    // Older clients only send Content-Type, so nothing more can be signed for them.
+    const extensionHeaders: Record<string, string> = type
+      ? {
+          // GCS itself rejects a bigger file.
+          'x-goog-content-length-range': `0,${MAX_IMAGE_BYTES}`,
+          // Every upload gets a new name, so a file never changes once saved.
+          'cache-control': 'public, max-age=31536000, immutable',
+        }
+      : {};
     const expiresInSeconds = 15 * 60;
 
     const bucket = this.getBucket();
@@ -75,6 +97,7 @@ export class StorageService {
       action: 'write',
       expires: Date.now() + expiresInSeconds * 1000,
       contentType,
+      extensionHeaders,
     });
 
     return {
@@ -82,6 +105,7 @@ export class StorageService {
       objectName,
       publicUrl: `https://storage.googleapis.com/${this.bucketName}/${objectName}`,
       contentType,
+      headers: { 'content-type': contentType, ...extensionHeaders },
       expiresInSeconds,
     };
   }
