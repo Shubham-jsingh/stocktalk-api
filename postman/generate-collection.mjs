@@ -196,6 +196,32 @@ pm.test('search users', () => {
         req('GET /users/:id', 'GET', '/users/{{myUserId}}', {
           tests: statusOk,
         }),
+        req('GET /users/:id/posts', 'GET', '/users/{{myUserId}}/posts', {
+          query: [
+            { key: 'order', value: 'desc' },
+            { key: 'limit', value: '20' },
+          ],
+          description:
+            'Profile posts. Empty page if you are blocked with that user. At most POSTS_MAX_LIMIT (default 200) across all pages.',
+          tests: `
+pm.test('user posts', () => {
+  pm.response.to.have.status(200);
+  const j = pm.response.json();
+  pm.expect(j.items).to.be.an('array');
+  if (j.items[0]) pm.expect(j.items[0]).to.have.property('viewCount');
+});
+`,
+        }),
+        req('GET /users/:id/followers', 'GET', '/users/{{myUserId}}/followers', {
+          query: [{ key: 'limit', value: '20' }],
+          description: 'Empty page if blocked with the profile owner.',
+          tests: statusOk,
+        }),
+        req('GET /users/:id/following', 'GET', '/users/{{myUserId}}/following', {
+          query: [{ key: 'limit', value: '20' }],
+          description: 'Users this profile follows. Empty if blocked.',
+          tests: statusOk,
+        }),
         req('PATCH /users/me (bio + style)', 'PATCH', '/users/me', {
           body: { bio: 'Value + dividends', investingStyle: 'dividend' },
           tests: statusOk,
@@ -469,14 +495,17 @@ pm.test('list follows', () => {
           query: [
             { key: 'feed', value: 'all' },
             { key: 'order', value: 'desc' },
-            { key: 'limit', value: '10' },
+            { key: 'limit', value: '200' },
           ],
           tests: `
 pm.test('feed', () => {
   pm.response.to.have.status(200);
   const j = pm.response.json();
   pm.expect(j.items).to.be.an('array');
-  if (j.items[0]) pm.collectionVariables.set('postId', j.items[0].id);
+  if (j.items[0]) {
+    pm.expect(j.items[0]).to.have.property('viewCount');
+    pm.collectionVariables.set('postId', j.items[0].id);
+  }
   if (j.nextCursor) pm.collectionVariables.set('nextCursor', j.nextCursor);
 });
 `,
@@ -561,6 +590,16 @@ pm.test('feed', () => {
 pm.test('one post', () => {
   pm.response.to.have.status(200);
   pm.expect(pm.response.json()).to.have.property('mentions');
+  pm.expect(pm.response.json()).to.have.property('viewCount');
+});
+`,
+        }),
+        req('POST /posts/:id/views', 'POST', '/posts/{{postId}}/views', {
+          description: 'Increments viewCount. 404 if blocked with the author.',
+          tests: `
+pm.test('view count', () => {
+  pm.response.to.have.status(200);
+  pm.expect(pm.response.json()).to.have.property('viewCount');
 });
 `,
         }),
@@ -725,6 +764,23 @@ if (pm.response.code === 200 || pm.response.code === 201) {
         req('PATCH /admin/post-reports/:id', 'PATCH', '/admin/post-reports/{{reportId}}', {
           body: { status: 'reviewed' },
           description: 'Admin updates status: pending | reviewed | dismissed.',
+        }),
+      ],
+    },
+    {
+      name: 'Notifications — GET POST',
+      item: [
+        req('GET /notifications', 'GET', '/notifications', {
+          query: [{ key: 'limit', value: '50' }],
+          description:
+            'Last NOTIFICATIONS_MAX_AGE_DAYS (default 5) and at most NOTIFICATIONS_MAX_LIMIT (default 50) total across pages.',
+          tests: statusOk,
+        }),
+        req('GET /notifications/unread-count', 'GET', '/notifications/unread-count', {
+          tests: statusOk,
+        }),
+        req('GET /notifications/unseen-count', 'GET', '/notifications/unseen-count', {
+          tests: statusOk,
         }),
       ],
     },

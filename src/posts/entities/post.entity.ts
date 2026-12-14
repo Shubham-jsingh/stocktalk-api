@@ -70,6 +70,9 @@ export class Post {
   @Column({ name: 'comment_count', type: 'int', default: 0 })
   commentCount: number;
 
+  @Column({ name: 'view_count', type: 'int', default: 0 })
+  viewCount: number;
+
   @Index()
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

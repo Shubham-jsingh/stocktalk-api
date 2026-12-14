@@ -20,6 +20,7 @@ import { PostReportsController } from './post-reports.controller';
 import { PostReportsService } from './post-reports.service';
 import { PostsController } from './posts.controller';
 import { PostsService } from './posts.service';
+import { UserPostsController } from './user-posts.controller';
 import { ReactionsController } from './reactions.controller';
 import { ReactionsService } from './reactions.service';
 
@@ -43,6 +44,7 @@ import { ReactionsService } from './reactions.service';
   ],
   controllers: [
     PostsController,
+    UserPostsController,
     ReactionsController,
     CommentsController,
     PostReportsController,

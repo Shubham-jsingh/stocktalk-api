@@ -8,6 +8,22 @@ jest.mock('./push.service', () => ({ PushService: class {} }));
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 describe('NotificationsService events', () => {
+  const listQb = {
+    leftJoinAndSelect: jest.fn(),
+    where: jest.fn(),
+    andWhere: jest.fn(),
+    orderBy: jest.fn(),
+    addOrderBy: jest.fn(),
+    take: jest.fn(),
+    getMany: jest.fn().mockResolvedValue([]),
+  };
+  listQb.leftJoinAndSelect.mockReturnValue(listQb);
+  listQb.where.mockReturnValue(listQb);
+  listQb.andWhere.mockReturnValue(listQb);
+  listQb.orderBy.mockReturnValue(listQb);
+  listQb.addOrderBy.mockReturnValue(listQb);
+  listQb.take.mockReturnValue(listQb);
+
   const notifications = {
     create: jest.fn((row) => row),
     save: jest.fn(async (row) => ({ id: 'n-1', ...row })),
@@ -15,6 +31,7 @@ describe('NotificationsService events', () => {
     query: jest.fn(),
     update: jest.fn(),
     count: jest.fn().mockResolvedValue(0),
+    createQueryBuilder: jest.fn(() => listQb),
   };
   const deviceTokens = {};
   const postsRepository = { findOne: jest.fn() };
@@ -26,6 +43,8 @@ describe('NotificationsService events', () => {
     sendToFollowersOf: jest.fn(),
   };
 
+  const configService = { get: jest.fn().mockReturnValue(undefined) };
+
   const service = new NotificationsService(
     notifications as never,
     deviceTokens as never,
@@ -33,6 +52,7 @@ describe('NotificationsService events', () => {
     usersRepository as never,
     pushService as never,
     { areBlocked: jest.fn().mockResolvedValue(false) } as never,
+    configService as never,
   );
 
   const comment = {
@@ -85,6 +105,7 @@ describe('NotificationsService events', () => {
       usersRepository as never,
       pushService as never,
       blocksService as never,
+      configService as never,
     );
     postsRepository.findOne.mockResolvedValue({ id: 'p-1', authorId: 'owner' });
     blocked.onCommentCreated(comment);
@@ -203,5 +224,35 @@ describe('NotificationsService events', () => {
       expect.objectContaining({ recipientId: 'me' }),
       { seenAt: expect.any(Date) },
     );
+  });
+
+  it('lists at most NOTIFICATIONS_MAX_LIMIT rows from the last N days', async () => {
+    configService.get.mockImplementation((key: string) => {
+      if (key === 'NOTIFICATIONS_MAX_LIMIT') {
+        return '50';
+      }
+      if (key === 'NOTIFICATIONS_MAX_AGE_DAYS') {
+        return '5';
+      }
+      return undefined;
+    });
+
+    await service.list('me', 200);
+
+    expect(listQb.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining('make_interval'),
+      { maxAgeDays: 5 },
+    );
+    expect(listQb.take).toHaveBeenCalledWith(51);
+
+    listQb.getMany.mockResolvedValue([]);
+    await service.list(
+      'me',
+      50,
+      Buffer.from('2026-01-01T00:00:00.000Z|n-old|50', 'utf8').toString(
+        'base64url',
+      ),
+    );
+    expect(listQb.take).toHaveBeenCalledTimes(1);
   });
 });

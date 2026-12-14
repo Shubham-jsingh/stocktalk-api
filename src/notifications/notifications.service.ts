@@ -1,10 +1,21 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, MoreThan, Repository } from 'typeorm';
 import { BlocksService } from '../blocks/blocks.service';
+import {
+  envPositiveInt,
+  lifetimePageSize,
+  NOTIFICATIONS_MAX_AGE_DAYS_DEFAULT,
+  NOTIFICATIONS_MAX_LIMIT_DEFAULT,
+} from '../common/list-limits';
 import { FeedPage } from '../common/types/feed-page';
 import { Post } from '../posts/entities/post.entity';
-import { decodeFeedCursor, encodeFeedCursor } from '../posts/feed-cursor';
+import {
+  decodeFeedCursor,
+  nextLifetimeCursor,
+  type FeedCursor,
+} from '../posts/feed-cursor';
 import { User } from '../users/entities/user.entity';
 import { DevicePlatform, DeviceToken } from './entities/device-token.entity';
 import { Notification, NotificationType } from './entities/notification.entity';
@@ -30,6 +41,7 @@ export interface NotificationView {
     title: string;
     imageUrl: string | null;
     links: string[];
+    viewCount: number;
   } | null;
   comment: { id: string; body: string } | null;
 }
@@ -65,6 +77,7 @@ export class NotificationsService {
     private readonly usersRepository: Repository<User>,
     private readonly pushService: PushService,
     private readonly blocksService: BlocksService,
+    private readonly config: ConfigService,
   ) {}
 
   // ---- Event hooks. Callers do not await these; failures are only logged so
@@ -88,15 +101,45 @@ export class NotificationsService {
 
   async list(
     userId: string,
-    limit: number,
+    requestedLimit: number,
     cursor?: string,
   ): Promise<FeedPage<NotificationView>> {
+    const maxLimit = envPositiveInt(
+      this.config,
+      'NOTIFICATIONS_MAX_LIMIT',
+      NOTIFICATIONS_MAX_LIMIT_DEFAULT,
+    );
+    const maxAgeDays = envPositiveInt(
+      this.config,
+      'NOTIFICATIONS_MAX_AGE_DAYS',
+      NOTIFICATIONS_MAX_AGE_DAYS_DEFAULT,
+    );
+    let consumed = 0;
+    let parsed: FeedCursor | undefined;
+    if (cursor) {
+      try {
+        parsed = decodeFeedCursor(cursor);
+        consumed = parsed.consumed;
+      } catch {
+        throw new BadRequestException('Invalid cursor');
+      }
+    }
+
+    const limit = lifetimePageSize(requestedLimit, consumed, maxLimit, maxLimit);
+    if (limit <= 0) {
+      return { items: [], limit: 0, nextCursor: null };
+    }
+
     const qb = this.notifications
       .createQueryBuilder('n')
       .leftJoinAndSelect('n.actor', 'actor')
       .leftJoinAndSelect('n.post', 'post')
       .leftJoinAndSelect('n.comment', 'comment')
       .where('n.recipient_id = :userId', { userId })
+      .andWhere(
+        `n.created_at >= (now() - make_interval(days => :maxAgeDays))`,
+        { maxAgeDays },
+      )
       .andWhere(
         `NOT EXISTS (
            SELECT 1 FROM user_blocks b
@@ -105,13 +148,7 @@ export class NotificationsService {
          )`,
       );
 
-    if (cursor) {
-      let parsed: { createdAt: string; id: string };
-      try {
-        parsed = decodeFeedCursor(cursor);
-      } catch {
-        throw new BadRequestException('Invalid cursor');
-      }
+    if (parsed) {
       // created_at is a timestamp without time zone holding the DB session's
       // wall-clock time, while the cursor is a UTC ISO instant. Convert the
       // cursor to that wall-clock time, or a non-UTC database skips rows.
@@ -133,8 +170,12 @@ export class NotificationsService {
     return {
       items: page.map((row) => this.toView(row)),
       limit,
-      nextCursor:
-        hasMore && last ? encodeFeedCursor(last.createdAt, last.id) : null,
+      nextCursor: nextLifetimeCursor(
+        last,
+        consumed + page.length,
+        maxLimit,
+        hasMore,
+      ),
     };
   }
 
@@ -358,6 +399,7 @@ export class NotificationsService {
             title: row.post.title,
             imageUrl: row.post.imageUrl,
             links: row.post.links ?? [],
+            viewCount: Number(row.post.viewCount ?? 0),
           }
         : null,
       comment: row.comment

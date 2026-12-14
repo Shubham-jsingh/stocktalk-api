@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { FeedOrder, FeedType } from './dto/feed-query.dto';
+import { encodeFeedCursor } from './feed-cursor';
 import { PostsService } from './posts.service';
 
 // Keep firebase-admin (ESM deps) out of the unit test.
@@ -23,8 +24,12 @@ function queryBuilder(rows: unknown[]) {
 }
 
 describe('PostsService feed', () => {
-  const postsRepository = { createQueryBuilder: jest.fn() };
-  const usersRepository = { existsBy: jest.fn() };
+  const postsRepository = {
+    createQueryBuilder: jest.fn(),
+    findOne: jest.fn(),
+    query: jest.fn(),
+  };
+  const usersRepository = { existsBy: jest.fn(), findOne: jest.fn() };
   const sectorsRepository = { existsBy: jest.fn() };
   const stocksRepository = { existsBy: jest.fn() };
   const followsService = {
@@ -37,6 +42,13 @@ describe('PostsService feed', () => {
   };
   const dataSource = {};
 
+  const blocksService = {
+    hiddenAuthorIds: jest.fn().mockResolvedValue([]),
+    areBlocked: jest.fn().mockResolvedValue(false),
+    assertCanSeeAuthor: jest.fn().mockResolvedValue(undefined),
+  };
+  const configService = { get: jest.fn().mockReturnValue(undefined) };
+
   const service = new PostsService(
     postsRepository as never,
     usersRepository as never,
@@ -46,17 +58,24 @@ describe('PostsService feed', () => {
     mentionsService as never,
     dataSource as never,
     { onPostCreated: jest.fn() } as never,
-    { hiddenAuthorIds: jest.fn().mockResolvedValue([]) } as never,
+    blocksService as never,
+    configService as never,
   );
 
   const query = { limit: 10, order: FeedOrder.DESC };
 
   beforeEach(() => {
     jest.clearAllMocks();
+    configService.get.mockReturnValue(undefined);
     usersRepository.existsBy.mockResolvedValue(true);
     postsRepository.createQueryBuilder.mockReturnValue(
       queryBuilder([
-        { id: 'p1', createdAt: new Date('2026-01-01T00:00:00.000Z'), author: { password: 'secret' } },
+        {
+          id: 'p1',
+          createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          author: { password: 'secret' },
+          viewCount: 7,
+        },
       ]),
     );
   });
@@ -73,6 +92,7 @@ describe('PostsService feed', () => {
     expect(result.items).toHaveLength(1);
     expect(result.nextCursor).toBeNull();
     expect(result.items[0].author.password).toBeUndefined();
+    expect(result.items[0].viewCount).toBe(7);
   });
 
   it('returns a next cursor when more than one page of posts exists', async () => {
@@ -138,5 +158,85 @@ describe('PostsService feed', () => {
 
     expect(result).toEqual({ items: [], limit: 10, nextCursor: null });
     expect(postsRepository.createQueryBuilder).not.toHaveBeenCalled();
+  });
+
+  it('clamps the first page to POSTS_MAX_LIMIT and stops paging at the lifetime cap', async () => {
+    configService.get.mockImplementation((key: string) =>
+      key === 'POSTS_MAX_LIMIT' ? '200' : undefined,
+    );
+
+    await service.feed('user-1', {
+      feed: FeedType.ALL,
+      limit: 1000,
+      order: FeedOrder.DESC,
+    });
+
+    expect(
+      postsRepository.createQueryBuilder.mock.results[0].value.take,
+    ).toHaveBeenCalledWith(201);
+
+    postsRepository.createQueryBuilder.mockReturnValue(
+      queryBuilder(
+        Array.from({ length: 6 }, (_, i) => ({
+          id: `p${i}`,
+          createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          author: {},
+        })),
+      ),
+    );
+
+    const lastPage = await service.feed('user-1', {
+      feed: FeedType.ALL,
+      limit: 10,
+      order: FeedOrder.DESC,
+      cursor: encodeFeedCursor(
+        new Date('2026-01-02T00:00:00.000Z'),
+        'prev',
+        195,
+      ),
+    });
+
+    expect(
+      postsRepository.createQueryBuilder.mock.results[1].value.take,
+    ).toHaveBeenCalledWith(6);
+    expect(lastPage.items).toHaveLength(5);
+    expect(lastPage.nextCursor).toBeNull();
+  });
+
+  it('returns a user profile post page and hides blocked profiles', async () => {
+    usersRepository.findOne.mockResolvedValue({
+      id: 'author-1',
+      deletionStatus: 'ACTIVE',
+    });
+
+    const result = await service.listByAuthor('author-1', 'user-1', {
+      limit: 10,
+      order: FeedOrder.DESC,
+    });
+    expect(result.items).toHaveLength(1);
+
+    blocksService.areBlocked.mockResolvedValueOnce(true);
+    const empty = await service.listByAuthor('author-1', 'user-1', {
+      limit: 10,
+      order: FeedOrder.DESC,
+    });
+    expect(empty).toEqual({ items: [], limit: 10, nextCursor: null });
+  });
+
+  it('increments view_count when the viewer can see the post', async () => {
+    postsRepository.findOne.mockResolvedValue({
+      id: 'p1',
+      authorId: 'author-1',
+    });
+    postsRepository.query.mockResolvedValue([{ view_count: 4 }]);
+
+    await expect(service.incrementView('p1', 'user-1')).resolves.toEqual({
+      id: 'p1',
+      viewCount: 4,
+    });
+    expect(postsRepository.query).toHaveBeenCalledWith(
+      expect.stringContaining('view_count = view_count + 1'),
+      ['p1'],
+    );
   });
 });

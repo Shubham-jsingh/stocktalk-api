@@ -14,7 +14,7 @@ Migrations are **not** executed automatically on deploy today. Run them **before
 
 **Connection names:** dev `tradefeedapi:asia-south1:stocktalk-db` · prod `nabzprodapi:asia-south1:nabz-db` — see `docs/environments.md`.
 
-Latest migration: `1757600000000-AddBlocksAndPostReports` (`user_blocks`, `post_reports`). Run earlier migrations first if they are not already applied. On an **empty** database, run all migrations from `1756480000000-InitialSchema`.
+Latest migration: `1757700000000-AddPostViewCount` (`posts.view_count`). Run earlier migrations first if they are not already applied. On an **empty** database, run all migrations from `1756480000000-InitialSchema`.
 
 ---
 

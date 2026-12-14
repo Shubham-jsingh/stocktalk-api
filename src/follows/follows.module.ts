@@ -10,6 +10,7 @@ import { StockFollow } from './entities/stock-follow.entity';
 import { UserFollow } from './entities/user-follow.entity';
 import { FollowsController } from './follows.controller';
 import { FollowsService } from './follows.service';
+import { UserFollowsController } from './user-follows.controller';
 
 @Module({
   imports: [
@@ -24,7 +25,7 @@ import { FollowsService } from './follows.service';
     NotificationsModule,
     BlocksModule,
   ],
-  controllers: [FollowsController],
+  controllers: [FollowsController, UserFollowsController],
   providers: [FollowsService],
   exports: [FollowsService],
 })

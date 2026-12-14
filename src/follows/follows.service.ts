@@ -5,12 +5,18 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, Repository, SelectQueryBuilder } from 'typeorm';
 import { BlocksService } from '../blocks/blocks.service';
+import { FeedPage } from '../common/types/feed-page';
 import { NotificationsService } from '../notifications/notifications.service';
+import {
+  decodeFeedCursor,
+  encodeFeedCursor,
+} from '../posts/feed-cursor';
 import { Sector } from '../stocks/entities/sector.entity';
 import { Stock } from '../stocks/entities/stock.entity';
-import { User } from '../users/entities/user.entity';
+import { DeletionStatus, User } from '../users/entities/user.entity';
+import { FollowListQueryDto } from './dto/follow-list-query.dto';
 import { SectorFollow } from './entities/sector-follow.entity';
 import { StockFollow } from './entities/stock-follow.entity';
 import { UserFollow } from './entities/user-follow.entity';
@@ -173,6 +179,97 @@ export class FollowsService {
     };
   }
 
+  async listFollowers(
+    userId: string,
+    viewerId: string,
+    query: FollowListQueryDto,
+  ): Promise<FeedPage<PublicUser>> {
+    return this.listFollowGraph(userId, viewerId, query, 'followers');
+  }
+
+  async listFollowing(
+    userId: string,
+    viewerId: string,
+    query: FollowListQueryDto,
+  ): Promise<FeedPage<PublicUser>> {
+    return this.listFollowGraph(userId, viewerId, query, 'following');
+  }
+
+  private async listFollowGraph(
+    userId: string,
+    viewerId: string,
+    query: FollowListQueryDto,
+    direction: 'followers' | 'following',
+  ): Promise<FeedPage<PublicUser>> {
+    await this.ensureListedUser(userId);
+    const limit = query.limit ?? 10;
+    if (await this.blocksService.areBlocked(viewerId, userId)) {
+      return { items: [], limit, nextCursor: null };
+    }
+
+    const listedUser = direction === 'followers' ? 'follower' : 'followee';
+    const listedCol =
+      direction === 'followers' ? 'follow.follower_id' : 'follow.followee_id';
+    const ownerCol =
+      direction === 'followers' ? 'follow.followee_id' : 'follow.follower_id';
+
+    const qb = this.userFollows
+      .createQueryBuilder('follow')
+      .innerJoinAndSelect(`follow.${listedUser}`, 'listed')
+      .where(`${ownerCol} = :userId`, { userId })
+      .andWhere('listed.deletion_status <> :deleted', {
+        deleted: DeletionStatus.DELETED,
+      });
+
+    const hiddenIds = await this.blocksService.hiddenAuthorIds(viewerId);
+    if (hiddenIds.length) {
+      qb.andWhere(`${listedCol} NOT IN (:...hiddenIds)`, { hiddenIds });
+    }
+
+    this.applyFollowCursor(qb, listedCol, query.cursor);
+    qb.orderBy('follow.created_at', 'DESC')
+      .addOrderBy(listedCol, 'DESC')
+      .take(limit + 1);
+
+    const rows = await qb.getMany();
+    const hasMore = rows.length > limit;
+    const page = rows.slice(0, limit);
+    const users = page.map((row) =>
+      this.stripPassword(direction === 'followers' ? row.follower : row.followee),
+    );
+    const last = page[page.length - 1];
+    const lastId =
+      direction === 'followers' ? last?.followerId : last?.followeeId;
+    return {
+      items: users,
+      limit,
+      nextCursor:
+        hasMore && last && lastId
+          ? encodeFeedCursor(last.createdAt, lastId)
+          : null,
+    };
+  }
+
+  private applyFollowCursor(
+    qb: SelectQueryBuilder<UserFollow>,
+    idColumn: string,
+    cursor?: string,
+  ): void {
+    if (!cursor) {
+      return;
+    }
+    let parsed: { createdAt: string; id: string };
+    try {
+      parsed = decodeFeedCursor(cursor);
+    } catch {
+      throw new BadRequestException('Invalid cursor');
+    }
+    qb.andWhere(
+      `(follow.created_at, ${idColumn}) < (:cursorAt, :cursorId)`,
+      { cursorAt: parsed.createdAt, cursorId: parsed.id },
+    );
+  }
+
   private stripPassword(user: User): PublicUser {
     const { password: _password, ...safe } = user;
     return safe;
@@ -181,6 +278,16 @@ export class FollowsService {
   private async ensureUser(userId: string): Promise<void> {
     const exists = await this.usersRepository.existsBy({ id: userId });
     if (!exists) {
+      throw new NotFoundException(`User ${userId} not found`);
+    }
+  }
+
+  private async ensureListedUser(userId: string): Promise<void> {
+    const user = await this.usersRepository.findOne({
+      where: { id: userId },
+      select: { id: true, deletionStatus: true },
+    });
+    if (!user || user.deletionStatus === DeletionStatus.DELETED) {
       throw new NotFoundException(`User ${userId} not found`);
     }
   }
