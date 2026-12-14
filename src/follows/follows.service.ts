@@ -19,9 +19,10 @@ import { DeletionStatus, User } from '../users/entities/user.entity';
 import { FollowListQueryDto } from './dto/follow-list-query.dto';
 import { SectorFollow } from './entities/sector-follow.entity';
 import { StockFollow } from './entities/stock-follow.entity';
-import { UserFollow } from './entities/user-follow.entity';
+import { NotificationLevel, UserFollow } from './entities/user-follow.entity';
 
 type PublicUser = Omit<User, 'password'>;
+type FollowedUser = PublicUser & { notificationLevel: NotificationLevel };
 
 @Injectable()
 export class FollowsService {
@@ -121,6 +122,21 @@ export class FollowsService {
     );
   }
 
+  async setNotificationLevel(
+    userId: string,
+    targetUserId: string,
+    level: NotificationLevel,
+  ): Promise<{ level: NotificationLevel }> {
+    const result = await this.userFollows.update(
+      { followerId: userId, followeeId: targetUserId },
+      { notificationLevel: level },
+    );
+    if (!result.affected) {
+      throw new NotFoundException('You do not follow this user');
+    }
+    return { level };
+  }
+
   async getFollowedUserIds(userId: string): Promise<string[]> {
     const rows = await this.userFollows.find({
       where: { followerId: userId },
@@ -148,14 +164,17 @@ export class FollowsService {
   async listFollows(userId: string): Promise<{
     stocks: Stock[];
     sectors: Sector[];
-    users: PublicUser[];
+    users: FollowedUser[];
   }> {
     await this.ensureUser(userId);
-    const [stockIds, sectorIds, userIds] = await Promise.all([
+    const [stockIds, sectorIds, userFollows] = await Promise.all([
       this.getFollowedStockIds(userId),
       this.getFollowedSectorIds(userId),
-      this.getFollowedUserIds(userId),
+      this.userFollows.find({ where: { followerId: userId } }),
     ]);
+    const levels = new Map(
+      userFollows.map((row) => [row.followeeId, row.notificationLevel]),
+    );
 
     const [stocks, sectors, users] = await Promise.all([
       stockIds.length
@@ -167,15 +186,18 @@ export class FollowsService {
       sectorIds.length
         ? this.sectorsRepository.find({ where: { id: In(sectorIds) } })
         : Promise.resolve([]),
-      userIds.length
-        ? this.usersRepository.find({ where: { id: In(userIds) } })
+      levels.size
+        ? this.usersRepository.find({ where: { id: In([...levels.keys()]) } })
         : Promise.resolve([]),
     ]);
 
     return {
       stocks,
       sectors,
-      users: users.map((user) => this.stripPassword(user)),
+      users: users.map((user) => ({
+        ...this.stripPassword(user),
+        notificationLevel: levels.get(user.id) ?? NotificationLevel.ALL,
+      })),
     };
   }
 

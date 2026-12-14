@@ -342,6 +342,7 @@ export class NotificationsService {
        SELECT follower_id, $1::varchar, $2::notifications_type_enum, $3::uuid
          FROM user_follows
         WHERE followee_id = $1::varchar
+          AND notification_level = 'all'
           AND NOT EXISTS (
             SELECT 1 FROM user_blocks b
              WHERE (b.blocker_id = follower_id AND b.blocked_id = $1::varchar)

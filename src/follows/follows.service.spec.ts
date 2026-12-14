@@ -1,3 +1,4 @@
+import { NotificationLevel } from './entities/user-follow.entity';
 import { FollowsService } from './follows.service';
 
 // Keep firebase-admin (ESM deps) out of the unit test.
@@ -31,6 +32,7 @@ describe('FollowsService follower counts', () => {
   const userFollows = {
     findOne: jest.fn(),
     save: jest.fn(),
+    update: jest.fn(),
     create: jest.fn((row) => row),
     delete: jest.fn(),
     query: jest.fn(),
