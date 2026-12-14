@@ -55,6 +55,7 @@ export class PushService {
          FROM device_tokens dt
          JOIN user_follows uf ON uf.follower_id = dt.user_id
         WHERE uf.followee_id = $1
+          AND uf.notification_level = 'all'
           AND NOT EXISTS (
             SELECT 1 FROM user_blocks b
              WHERE (b.blocker_id = dt.user_id AND b.blocked_id = $1)

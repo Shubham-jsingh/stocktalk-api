@@ -177,13 +177,14 @@ stocktalk-api running on http://localhost:3000
 | `GET    /sectors?page=&limit=`                 | Paginated sectors                        |
 | `GET    /sectors/:idOrSlug`                    | Single sector by UUID or slug             |
 | `GET    /sectors/:idOrSlug/stocks?page=&limit=` | Paginated stocks in a sector            |
-| `GET    /follows`                              | List stocks, sectors, and users you follow |
+| `GET    /follows`                              | List stocks, sectors, and users you follow (each user has `notificationLevel`) |
 | `POST   /follows/stocks/:stockId`              | Follow a stock                           |
 | `DELETE /follows/stocks/:stockId`              | Unfollow a stock                         |
 | `POST   /follows/sectors/:sectorId`            | Follow a sector                          |
 | `DELETE /follows/sectors/:sectorId`            | Unfollow a sector                        |
 | `POST   /follows/users/:targetUserId`          | Follow another user                      |
 | `DELETE /follows/users/:targetUserId`          | Unfollow another user                    |
+| `PATCH  /follows/users/:targetUserId/notifications` | Turn alerts for their new posts on or off: `{ "level": "all" \| "none" }`. `404` if you don't follow them |
 | `POST   /posts`                                | Create a post                            |
 | `GET    /posts?feed=&sectorIds=&stockIds=&order=&page=&limit=` | Paginated feed. Following modes use the token user |
 | `GET    /posts/:id`                            | Get a single post                        |
