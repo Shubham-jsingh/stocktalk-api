@@ -15,10 +15,11 @@ export class CreatePostDto {
   @MaxLength(200)
   title: string;
 
+  // Optional: a post can be just a title. Missing means an empty description.
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(10000)
-  body: string;
+  body?: string;
 
   @IsOptional()
   @IsUrl({}, { message: 'imageUrl must be a valid URL' })
