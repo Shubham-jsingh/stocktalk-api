@@ -17,9 +17,9 @@ export class UpdatePostDto {
   @MaxLength(200)
   title?: string;
 
+  // An empty string clears the description.
   @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(10000)
   body?: string;
 

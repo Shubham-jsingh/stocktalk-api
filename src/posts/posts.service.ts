@@ -104,7 +104,7 @@ export class PostsService {
         posts.create({
           authorId,
           title: dto.title,
-          body: dto.body,
+          body: dto.body ?? '',
           imageUrl: dto.imageUrl ?? null,
           links: dto.links ?? [],
           sectorId: dto.sectorId ?? null,
