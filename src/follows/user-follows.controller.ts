@@ -25,4 +25,9 @@ export class UserFollowsController {
   ) {
     return this.followsService.listFollowing(id, auth.uid, query);
   }
+
+  @Get(':id/watchlist')
+  watchlist(@GetUser() auth: AuthUser, @Param('id') id: string) {
+    return this.followsService.listWatchlist(id, auth.uid);
+  }
 }

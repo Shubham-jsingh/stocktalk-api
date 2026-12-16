@@ -39,7 +39,11 @@ describe('FollowsService follower counts', () => {
     find: jest.fn(),
     createQueryBuilder: jest.fn(() => followQb),
   };
-  const sectorFollows = { findOne: jest.fn(), query: jest.fn() };
+  const sectorFollows = {
+    findOne: jest.fn(),
+    query: jest.fn(),
+    find: jest.fn(),
+  };
   const usersRepository = { existsBy: jest.fn(), find: jest.fn(), findOne: jest.fn() };
   const stocksRepository = { existsBy: jest.fn(), find: jest.fn() };
   const sectorsRepository = { existsBy: jest.fn(), find: jest.fn() };
@@ -157,5 +161,60 @@ describe('FollowsService follower counts', () => {
       blockedService.listFollowers('user-2', 'user-1', { limit: 10 }),
     ).resolves.toEqual({ items: [], limit: 10, nextCursor: null });
     expect(userFollows.createQueryBuilder).not.toHaveBeenCalled();
+  });
+
+  it("returns another user's watched stocks and sectors", async () => {
+    usersRepository.findOne.mockResolvedValue({
+      id: 'user-2',
+      deletionStatus: 'ACTIVE',
+    });
+    stockFollows.find.mockResolvedValue([
+      { userId: 'user-2', stockId: 'stock-1' },
+    ]);
+    sectorFollows.find.mockResolvedValue([
+      { userId: 'user-2', sectorId: 'sector-1' },
+    ]);
+    stocksRepository.find.mockResolvedValue([{ id: 'stock-1' }]);
+    sectorsRepository.find.mockResolvedValue([{ id: 'sector-1' }]);
+
+    await expect(service.listWatchlist('user-2', 'user-1')).resolves.toEqual({
+      stocks: [{ id: 'stock-1' }],
+      sectors: [{ id: 'sector-1' }],
+    });
+    expect(stockFollows.find).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: 'user-2' } }),
+    );
+  });
+
+  it('returns an empty watchlist when the viewer is blocked', async () => {
+    usersRepository.findOne.mockResolvedValue({
+      id: 'user-2',
+      deletionStatus: 'ACTIVE',
+    });
+    const blockedService = new FollowsService(
+      userFollows as never,
+      stockFollows as never,
+      sectorFollows as never,
+      usersRepository as never,
+      stocksRepository as never,
+      sectorsRepository as never,
+      notificationsService as never,
+      { areBlocked: jest.fn().mockResolvedValue(true) } as never,
+    );
+
+    await expect(
+      blockedService.listWatchlist('user-2', 'user-1'),
+    ).resolves.toEqual({ stocks: [], sectors: [] });
+    expect(stockFollows.find).not.toHaveBeenCalled();
+  });
+
+  it('404s the watchlist of a deleted user', async () => {
+    usersRepository.findOne.mockResolvedValue({
+      id: 'user-2',
+      deletionStatus: 'DELETED',
+    });
+    await expect(service.listWatchlist('user-2', 'user-1')).rejects.toThrow(
+      'not found',
+    );
   });
 });
