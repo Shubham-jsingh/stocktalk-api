@@ -176,16 +176,8 @@ export class FollowsService {
       userFollows.map((row) => [row.followeeId, row.notificationLevel]),
     );
 
-    const [stocks, sectors, users] = await Promise.all([
-      stockIds.length
-        ? this.stocksRepository.find({
-            where: { id: In(stockIds) },
-            relations: { sector: true, sectors: true },
-          })
-        : Promise.resolve([]),
-      sectorIds.length
-        ? this.sectorsRepository.find({ where: { id: In(sectorIds) } })
-        : Promise.resolve([]),
+    const [{ stocks, sectors }, users] = await Promise.all([
+      this.loadWatchlist(stockIds, sectorIds),
       levels.size
         ? this.usersRepository.find({ where: { id: In([...levels.keys()]) } })
         : Promise.resolve([]),
@@ -199,6 +191,46 @@ export class FollowsService {
         notificationLevel: levels.get(user.id) ?? NotificationLevel.ALL,
       })),
     };
+  }
+
+  /**
+   * Another user's watchlist: the stocks and sectors they follow. Deleted users 404, and
+   * when either side has blocked the other the list is empty, like the follower lists.
+   */
+  async listWatchlist(
+    userId: string,
+    viewerId: string,
+  ): Promise<{ stocks: Stock[]; sectors: Sector[] }> {
+    await this.ensureListedUser(userId);
+    if (
+      userId !== viewerId &&
+      (await this.blocksService.areBlocked(viewerId, userId))
+    ) {
+      return { stocks: [], sectors: [] };
+    }
+    const [stockIds, sectorIds] = await Promise.all([
+      this.getFollowedStockIds(userId),
+      this.getFollowedSectorIds(userId),
+    ]);
+    return this.loadWatchlist(stockIds, sectorIds);
+  }
+
+  private async loadWatchlist(
+    stockIds: string[],
+    sectorIds: string[],
+  ): Promise<{ stocks: Stock[]; sectors: Sector[] }> {
+    const [stocks, sectors] = await Promise.all([
+      stockIds.length
+        ? this.stocksRepository.find({
+            where: { id: In(stockIds) },
+            relations: { sector: true, sectors: true },
+          })
+        : Promise.resolve([]),
+      sectorIds.length
+        ? this.sectorsRepository.find({ where: { id: In(sectorIds) } })
+        : Promise.resolve([]),
+    ]);
+    return { stocks, sectors };
   }
 
   async listFollowers(
