@@ -124,6 +124,19 @@ export class StocksService implements OnModuleInit {
     return stock;
   }
 
+  async findOneStockBySymbol(symbol: string): Promise<Stock> {
+    // Symbols are stored uppercased; tolerate a leading "$" from cashtags.
+    const normalized = symbol.trim().replace(/^\$/, '').toUpperCase();
+    const stock = await this.stocksRepository.findOne({
+      where: { symbol: normalized },
+      relations: STOCK_RELATIONS,
+    });
+    if (!stock) {
+      throw new NotFoundException(`Stock ${normalized} not found`);
+    }
+    return stock;
+  }
+
   findAllSectors(): Promise<Sector[]> {
     return this.sectorsRepository.find({ order: { name: 'ASC' } });
   }

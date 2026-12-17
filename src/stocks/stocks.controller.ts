@@ -43,6 +43,11 @@ export class StocksController {
     return this.stocksService.searchStocks(term);
   }
 
+  @Get('symbol/:symbol')
+  findBySymbol(@Param('symbol') symbol: string) {
+    return this.stocksService.findOneStockBySymbol(symbol);
+  }
+
   @Get(':id')
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.stocksService.findOneStock(id);
