@@ -8,6 +8,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Paginated } from '../common/types/paginated';
 import { User } from '../users/entities/user.entity';
+import { toPublicUser } from '../users/public-profile';
 import { CreatePostReportDto } from './dto/create-post-report.dto';
 import { ListPostReportsQueryDto } from './dto/list-post-reports-query.dto';
 import { UpdatePostReportDto } from './dto/update-post-report.dto';
@@ -112,10 +113,10 @@ export class PostReportsService {
 
   stripSecrets(report: PostReport): PostReport {
     if (report.reporter) {
-      delete (report.reporter as { password?: string | null }).password;
+      report.reporter = toPublicUser(report.reporter) as User;
     }
     if (report.post?.author) {
-      delete (report.post.author as { password?: string | null }).password;
+      report.post.author = toPublicUser(report.post.author) as User;
     }
     return report;
   }
