@@ -49,6 +49,7 @@ describe('PostsService feed', () => {
     assertCanSeeAuthor: jest.fn().mockResolvedValue(undefined),
   };
   const configService = { get: jest.fn().mockReturnValue(undefined) };
+  const pollsService = { attachToPosts: jest.fn() };
 
   const service = new PostsService(
     postsRepository as never,
@@ -61,6 +62,7 @@ describe('PostsService feed', () => {
     { onPostCreated: jest.fn() } as never,
     blocksService as never,
     configService as never,
+    pollsService as never,
   );
 
   const query = { limit: 10, order: FeedOrder.DESC };
@@ -241,6 +243,18 @@ describe('PostsService feed', () => {
       order: FeedOrder.DESC,
     });
     expect(empty).toEqual({ items: [], limit: 10, nextCursor: null });
+  });
+
+  it("keeps a poll's question once people have voted", async () => {
+    postsRepository.findOne.mockResolvedValue({
+      id: 'p1',
+      authorId: 'a',
+      title: 'Up?',
+      poll: { totalVotes: 1 },
+    });
+    await expect(service.update('p1', 'a', { title: 'Down?' })).rejects.toThrow(
+      "can't change a poll's question",
+    );
   });
 
   it('increments view_count when the viewer can see the post', async () => {

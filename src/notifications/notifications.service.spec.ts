@@ -206,6 +206,25 @@ describe('NotificationsService events', () => {
     );
   });
 
+  it('says a poll was asked, and lists its options', async () => {
+    notifications.query.mockResolvedValue([{ id: 'n-1' }]);
+    service.onPostCreated({
+      id: 'p-1',
+      authorId: 'author',
+      title: 'Which bank?',
+      pollOptions: ['HDFC', 'SBI'],
+    });
+    await flush();
+
+    expect(pushService.sendToFollowersOf).toHaveBeenCalledWith(
+      'author',
+      expect.objectContaining({
+        title: 'rahul asked a poll',
+        body: 'Which bank?\nHDFC · SBI',
+      }),
+    );
+  });
+
   it('marks read by ids or post, and counts those as seen', async () => {
     await service.markRead('me', ['n-1'], ['p-1']);
     const [readCall, seenCall] = notifications.update.mock.calls;

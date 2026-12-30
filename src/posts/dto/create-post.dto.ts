@@ -1,3 +1,4 @@
+import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
@@ -7,7 +8,9 @@ import {
   IsUUID,
   MaxLength,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
+import { CreatePollDto } from './poll.dto';
 
 export class CreatePostDto {
   @IsString()
@@ -44,4 +47,10 @@ export class CreatePostDto {
   @ArrayMaxSize(20)
   @IsString({ each: true })
   mentionedUserIds?: string[];
+
+  // Makes the post a poll: the title is the question.
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CreatePollDto)
+  poll?: CreatePollDto;
 }

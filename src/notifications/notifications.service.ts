@@ -42,6 +42,7 @@ export interface NotificationView {
     imageUrl: string | null;
     links: string[];
     viewCount: number;
+    isPoll: boolean;
   } | null;
   comment: { id: string; body: string } | null;
 }
@@ -52,6 +53,8 @@ interface CreatedPost {
   title: string;
   imageUrl?: string | null;
   links?: string[];
+  /** Set when the post is a poll. */
+  pollOptions?: string[];
 }
 
 interface CreatedComment {
@@ -359,10 +362,16 @@ export class NotificationsService {
     const link = post.links?.find((url) => url.trim().length > 0);
     const imageUrl = post.imageUrl ?? undefined;
     await this.pushService.sendToFollowersOf(post.authorId, {
-      title: `${actorName} shared a new post`,
-      body: link
-        ? `${snippet(post.title)}\n🔗 ${linkLabel(link)}`
-        : snippet(post.title),
+      title: post.pollOptions
+        ? `${actorName} asked a poll`
+        : `${actorName} shared a new post`,
+      body: [
+        snippet(post.title),
+        post.pollOptions?.join(' · '),
+        link && `🔗 ${linkLabel(link)}`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
       imageUrl,
       data: {
         type: NotificationType.FOLLOWED_USER_POST,
@@ -401,6 +410,7 @@ export class NotificationsService {
             imageUrl: row.post.imageUrl,
             links: row.post.links ?? [],
             viewCount: Number(row.post.viewCount ?? 0),
+            isPoll: Boolean(row.post.pollEndsAt),
           }
         : null,
       comment: row.comment

@@ -198,6 +198,7 @@ stocktalk-api running on http://localhost:3000
 | `GET    /posts/:id`                            | Get a single post (includes `viewCount`) |
 | `POST   /posts/:id/views`                      | Increment that post's view count         |
 | `PATCH  /posts/:id`                            | Edit a post (author only)                |
+| `POST   /posts/:id/poll/vote`                  | Vote in a post's poll: `{ "optionId" }`. One final vote each |
 | `POST   /posts/:postId/like`                   | Like a post                              |
 | `POST   /posts/:postId/dislike`                | Dislike a post                           |
 | `DELETE /posts/:postId/like`                   | Unlike / remove your reaction            |
@@ -526,6 +527,34 @@ curl -X PATCH http://localhost:3000/posts/<postId> \
   -H "Content-Type: application/json" \
   -d '{"title":"NVDA earnings (edited)"}'
 ```
+
+#### Polls
+
+Add `poll` to `POST /posts` to make the post a poll. The title is the question.
+
+```bash
+curl -X POST http://localhost:3000/posts \
+  -H "Authorization: Bearer <firebase-id-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Which bank stock are you tracking?","poll":{"options":["HDFC Bank","SBI"],"durationDays":1}}'
+
+curl -X POST http://localhost:3000/posts/<postId>/poll/vote \
+  -H "Authorization: Bearer <firebase-id-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"optionId":"<optionId>"}'
+# returns the poll, now with results
+```
+
+2 to 4 different options of up to 40 characters, open for `durationDays`: any whole number from 1 to 365. Options and end time can't be edited, and the title can't be changed once someone has voted.
+
+Every post includes `poll`, or `null` if it has none:
+
+```json
+{ "endsAt": "...", "ended": false, "totalVotes": 12, "myOptionId": null,
+  "options": [ { "id": "...", "text": "HDFC Bank", "voteCount": null } ] }
+```
+
+`voteCount` is `null` until the viewer votes or the poll ends. The author always sees it, and can vote too. Nobody can see who voted for what. A different second vote, or voting after the end, returns `409`; repeating the same vote returns the results.
 
 #### Feed (paginated)
 

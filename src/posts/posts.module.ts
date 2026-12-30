@@ -11,11 +11,14 @@ import { CommentsController } from './comments.controller';
 import { CommentsService } from './comments.service';
 import { Comment } from './entities/comment.entity';
 import { CommentMention } from './entities/comment-mention.entity';
+import { PollOption } from './entities/poll-option.entity';
+import { PollVote } from './entities/poll-vote.entity';
 import { PostReaction } from './entities/post-reaction.entity';
 import { PostMention } from './entities/post-mention.entity';
 import { Post } from './entities/post.entity';
 import { PostReport } from './entities/post-report.entity';
 import { MentionsService } from './mentions.service';
+import { PollsService } from './polls.service';
 import { PostReportsController } from './post-reports.controller';
 import { PostReportsService } from './post-reports.service';
 import { PostsController } from './posts.controller';
@@ -29,6 +32,8 @@ import { ReactionsService } from './reactions.service';
     TypeOrmModule.forFeature([
       Post,
       PostMention,
+      PollOption,
+      PollVote,
       PostReaction,
       PostReport,
       Comment,
@@ -54,6 +59,7 @@ import { ReactionsService } from './reactions.service';
     ReactionsService,
     CommentsService,
     MentionsService,
+    PollsService,
     PostReportsService,
   ],
 })

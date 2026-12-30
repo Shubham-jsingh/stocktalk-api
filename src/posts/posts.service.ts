@@ -32,6 +32,7 @@ import {
   type FeedCursor,
 } from './feed-cursor';
 import { MentionsService } from './mentions.service';
+import { pollEndsAt, PollsService } from './polls.service';
 
 // Sentinel meaning "the filter matched nothing, return an empty page".
 const EMPTY_FEED = Symbol('EMPTY_FEED');
@@ -66,6 +67,7 @@ export class PostsService {
     private readonly notificationsService: NotificationsService,
     private readonly blocksService: BlocksService,
     private readonly config: ConfigService,
+    private readonly pollsService: PollsService,
   ) {}
 
   async create(authorId: string, dto: CreatePostDto): Promise<Post> {
@@ -110,8 +112,12 @@ export class PostsService {
           links: dto.links ?? [],
           sectorId: dto.sectorId ?? null,
           stockId: dto.stockId ?? null,
+          pollEndsAt: dto.poll ? pollEndsAt(dto.poll) : null,
         }),
       );
+      if (dto.poll) {
+        await this.pollsService.createOptions(post.id, dto.poll, manager);
+      }
       await this.mentionsService.replacePostMentions(
         post.id,
         mentionedUserIds,
@@ -120,7 +126,10 @@ export class PostsService {
       return post;
     });
     // After commit, so followers are never alerted about a rolled-back post.
-    this.notificationsService.onPostCreated(saved);
+    this.notificationsService.onPostCreated({
+      ...saved,
+      pollOptions: dto.poll?.options,
+    });
     return this.findOne(saved.id, authorId);
   }
 
@@ -139,6 +148,7 @@ export class PostsService {
     );
     this.stripAuthor(post);
     await this.mentionsService.attachToPosts([post]);
+    await this.pollsService.attachToPosts([post], viewerId);
     return post;
   }
 
@@ -147,6 +157,15 @@ export class PostsService {
 
     if (post.authorId !== actorId) {
       throw new ForbiddenException('You can only edit your own posts');
+    }
+    if (
+      post.poll?.totalVotes &&
+      dto.title !== undefined &&
+      dto.title !== post.title
+    ) {
+      throw new BadRequestException(
+        "You can't change a poll's question once people have voted",
+      );
     }
 
     const { mentionedUserIds: mentionedUserIdsDto, ...fields } = dto;
@@ -181,6 +200,7 @@ export class PostsService {
         : await this.mentionsService.resolveIds(actorId, mentionedUserIdsDto);
 
     delete (post as { mentions?: unknown }).mentions;
+    delete post.poll;
 
     await this.dataSource.transaction(async (manager) => {
       await manager.getRepository(Post).save(post);
@@ -344,6 +364,7 @@ export class PostsService {
     const hasMore = rows.length > limit;
     const items = rows.slice(0, limit).map((post) => this.stripAuthor(post));
     await this.mentionsService.attachToPosts(items);
+    await this.pollsService.attachToPosts(items, viewerId);
     const last = items[items.length - 1];
     return {
       items,
