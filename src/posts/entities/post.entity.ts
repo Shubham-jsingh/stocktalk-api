@@ -12,6 +12,7 @@ import { Sector } from '../../stocks/entities/sector.entity';
 import { Stock } from '../../stocks/entities/stock.entity';
 import { User } from '../../users/entities/user.entity';
 import { MentionUser } from '../mention-user';
+import type { PollView } from '../polls.service';
 
 @Entity('posts')
 @Index(['createdAt', 'id'])
@@ -73,6 +74,10 @@ export class Post {
   @Column({ name: 'view_count', type: 'int', default: 0 })
   viewCount: number;
 
+  // Set when the post is a poll. Its options are in poll_options.
+  @Column({ name: 'poll_ends_at', type: 'timestamptz', nullable: true })
+  pollEndsAt?: Date | null;
+
   @Index()
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
@@ -82,4 +87,7 @@ export class Post {
 
   // Loaded by MentionsService; not a database column.
   mentions?: MentionUser[];
+
+  // Loaded by PollsService for one viewer; not a database column.
+  poll?: PollView | null;
 }

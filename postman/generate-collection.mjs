@@ -106,6 +106,7 @@ const collection = {
     { key: 'postId', value: '' },
     { key: 'commentId', value: '' },
     { key: 'mentionUserId', value: '' },
+    { key: 'pollOptionId', value: '' },
     { key: 'targetUserId', value: '' },
     { key: 'nextCursor', value: '' },
     { key: 'reportId', value: '' },
@@ -486,6 +487,21 @@ pm.test('list follows', () => {
             mentionedUserIds: ['{{mentionUserId}}'],
           },
           tests: savePostId,
+        }),
+        req('POST /posts with poll', 'POST', '/posts', {
+          description:
+            '2-4 different options, max 40 characters each. durationDays: 1 to 365. The author can vote too.',
+          body: {
+            title: 'Which bank stock are you tracking?',
+            poll: { options: ['HDFC Bank', 'ICICI Bank', 'SBI'], durationDays: 1 },
+          },
+          tests: `${savePostId}
+pm.collectionVariables.set('pollOptionId', pm.response.json().poll.options[0].id);`,
+        }),
+        req('POST /posts/:id/poll/vote', 'POST', '/posts/{{postId}}/poll/vote', {
+          description:
+            "One final vote. optionId comes from the post's poll.options. 409 if you voted for another option or the poll ended.",
+          body: { optionId: '{{pollOptionId}}' },
         }),
         req('POST /posts mention self (400)', 'POST', '/posts', {
           body: {
