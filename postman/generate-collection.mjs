@@ -237,6 +237,15 @@ pm.test('user posts', () => {
           },
           tests: statusOk,
         }),
+        req(
+          'PATCH /users/me/username invalid (400)',
+          'PATCH',
+          '/users/me/username',
+          {
+            body: { username: 'no spaces' },
+            tests: `pm.test('invalid username', () => pm.response.to.have.status(400));`,
+          },
+        ),
         req('POST /users (legacy)', 'POST', '/users', {
           description:
             'Legacy email/password create. Still requires Firebase Bearer. Not a Firebase UID.',

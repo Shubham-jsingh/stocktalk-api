@@ -8,7 +8,7 @@ import {
 import { InvestingStyle } from '../entities/user.entity';
 
 // Profile edit DTO. Username/email/password changes are intentionally excluded
-// (those belong to dedicated account/security endpoints).
+// (those belong to dedicated account/security endpoints; username: PATCH /users/me/username).
 export class UpdateUserDto {
   @IsOptional()
   @IsString()
