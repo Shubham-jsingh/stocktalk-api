@@ -174,6 +174,7 @@ stocktalk-api running on http://localhost:3000
 | `GET    /users/:id/followers`                  | Users who follow this profile (empty if blocked) |
 | `GET    /users/:id/following`                  | Users this profile follows (empty if blocked) |
 | `PATCH  /users/me`                             | Edit the logged-in user's profile        |
+| `PATCH  /users/me/username`                    | Change the logged-in user's username     |
 | `POST   /users/me/deletion`                    | Start the 30-day account deletion grace period |
 | `GET    /stocks?page=&limit=&sectorId=&sector=` | Paginated stocks (optional sector filter) |
 | `GET    /stocks/:id`                           | Single stock (includes sector)           |
@@ -320,7 +321,7 @@ If you have a **block relationship** with that user (either direction), `GET /us
 
 #### Edit user — `PATCH /users/me`
 
-Updates the user in the Firebase token. Send only the fields you want to change. Username, email, and password are not editable here.
+Updates the user in the Firebase token. Send only the fields you want to change. Username, email, and password are not editable here (for the username, see below).
 
 ```bash
 curl -X PATCH http://localhost:3000/users/me \
@@ -330,6 +331,19 @@ curl -X PATCH http://localhost:3000/users/me \
 ```
 
 Returns `200` with the updated user.
+
+#### Change username — `PATCH /users/me/username`
+
+Accounts get a username made from the email on their first request. This replaces it.
+
+```bash
+curl -X PATCH http://localhost:3000/users/me/username \
+  -H "Authorization: Bearer <firebase-id-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"username":"trader_joe"}'
+```
+
+Returns `200` with the updated user. Same rules as signup: `400` if the format is wrong, `409` if another account has it. Sending the current username is allowed.
 
 #### Request account deletion — `POST /users/me/deletion`
 

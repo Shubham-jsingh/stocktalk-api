@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
-import { ILike, Not, Repository } from 'typeorm';
+import { ILike, Not, QueryFailedError, Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import { BlocksService } from '../blocks/blocks.service';
 import { CreateUserDto } from './dto/create-user.dto';
@@ -20,6 +20,7 @@ import {
 
 export type SafeUser = Omit<User, 'password'>;
 
+const PG_UNIQUE_VIOLATION = '23505';
 const DELETION_GRACE_MS = 30 * 24 * 60 * 60 * 1000;
 
 @Injectable()
@@ -97,12 +98,19 @@ export class UsersService {
         throw new UnauthorizedException('This account has been deleted');
       }
 
-      this.restoreIfSignedInAgain(existing, data.authTime);
+      let changed = this.restoreIfSignedInAgain(existing, data.authTime);
       if (data.fullName && !existing.fullName) {
         existing.fullName = data.fullName;
+        changed = true;
       }
       if (data.profilePhotoUrl && !existing.profilePhotoUrl) {
         existing.profilePhotoUrl = data.profilePhotoUrl;
+        changed = true;
+      }
+      // This runs on every request. Saving an unchanged row could write its old
+      // values over a profile or username change made since it was read.
+      if (!changed) {
+        return this.stripPassword(existing);
       }
       const saved = await this.usersRepository.save(existing);
       return this.stripPassword(saved);
@@ -209,6 +217,34 @@ export class UsersService {
       }
     }
     const saved = await this.usersRepository.save(user);
+    return this.stripPassword(saved);
+  }
+
+  /** Sets the user's own username. 409 if another account that isn't DELETED has it. */
+  async updateUsername(id: string, username: string): Promise<SafeUser> {
+    const user = await this.usersRepository.findOne({ where: { id } });
+    if (!user) {
+      throw new NotFoundException(`User ${id} not found`);
+    }
+    if (user.username === username) {
+      return this.stripPassword(user);
+    }
+    if (!(await this.isUsernameAvailable(username))) {
+      throw new ConflictException('This username is already taken');
+    }
+    try {
+      await this.usersRepository.update({ id }, { username });
+    } catch (error) {
+      // Someone else took it after the check; the unique index caught it.
+      if (
+        error instanceof QueryFailedError &&
+        (error.driverError as { code?: string }).code === PG_UNIQUE_VIOLATION
+      ) {
+        throw new ConflictException('This username is already taken');
+      }
+      throw error;
+    }
+    const saved = await this.usersRepository.findOneByOrFail({ id });
     return this.stripPassword(saved);
   }
 
