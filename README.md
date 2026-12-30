@@ -210,6 +210,8 @@ stocktalk-api running on http://localhost:3000
 | `GET    /blocks`                               | Users you blocked                        |
 | `POST   /blocks/users/:targetUserId`           | Block a user (hides content both ways)   |
 | `DELETE /blocks/users/:targetUserId`           | Unblock a user                           |
+| `POST   /ads/install`                          | Public. Report a new install to X ads: `{ "advertisingId", "installedAt" }`. `502` if X didn't take it |
+| `POST   /ads/sign-up`                          | Same for a sign-up: `{ "advertisingId" }`. Ignored unless the account is under a day old |
 
 ### Users
 
