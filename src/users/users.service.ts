@@ -15,6 +15,7 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { DeletionStatus, User } from './entities/user.entity';
 import {
   toBlockedPreview,
+  toPublicUser,
   type UserProfileResponse,
 } from './public-profile';
 
@@ -139,7 +140,9 @@ export class UsersService {
     if (await this.blocksService.areBlocked(viewerId, id)) {
       return toBlockedPreview(user);
     }
-    return { ...this.stripPassword(user), blocked: false };
+    const profile =
+      viewerId === id ? this.stripPassword(user) : toPublicUser(user);
+    return { ...profile, blocked: false };
   }
 
   /**
@@ -193,7 +196,7 @@ export class UsersService {
     return users.map((user) =>
       hidden.has(user.id)
         ? toBlockedPreview(user)
-        : { ...this.stripPassword(user), blocked: false },
+        : { ...toPublicUser(user), blocked: false },
     );
   }
 

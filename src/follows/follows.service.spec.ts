@@ -1,3 +1,4 @@
+import { expectPublicOnly, fullUser } from '../../test/full-user';
 import { NotificationLevel } from './entities/user-follow.entity';
 import { FollowsService } from './follows.service';
 
@@ -57,7 +58,10 @@ describe('FollowsService follower counts', () => {
     stocksRepository as never,
     sectorsRepository as never,
     notificationsService as never,
-    { areBlocked: jest.fn().mockResolvedValue(false) } as never,
+    {
+      areBlocked: jest.fn().mockResolvedValue(false),
+      hiddenAuthorIds: jest.fn().mockResolvedValue([]),
+    } as never,
   );
 
   beforeEach(() => {
@@ -161,6 +165,46 @@ describe('FollowsService follower counts', () => {
       blockedService.listFollowers('user-2', 'user-1', { limit: 10 }),
     ).resolves.toEqual({ items: [], limit: 10, nextCursor: null });
     expect(userFollows.createQueryBuilder).not.toHaveBeenCalled();
+  });
+
+  it('hides private fields in the follower and following lists', async () => {
+    usersRepository.findOne.mockResolvedValue({
+      id: 'user-2',
+      deletionStatus: 'ACTIVE',
+    });
+    followQb.getMany.mockResolvedValue([
+      {
+        followerId: 'a',
+        followeeId: 'b',
+        follower: fullUser('a'),
+        followee: fullUser('b'),
+        createdAt: new Date(),
+      },
+    ]);
+
+    const followers = await service.listFollowers('user-2', 'user-1', {
+      limit: 10,
+    });
+    const following = await service.listFollowing('user-2', 'user-1', {
+      limit: 10,
+    });
+
+    expectPublicOnly(followers.items[0], 'a');
+    expectPublicOnly(following.items[0], 'b');
+  });
+
+  it('hides private fields of the users you follow', async () => {
+    stockFollows.find.mockResolvedValue([]);
+    sectorFollows.find.mockResolvedValue([]);
+    userFollows.find.mockResolvedValue([
+      { followeeId: 'a', notificationLevel: NotificationLevel.NONE },
+    ]);
+    usersRepository.find.mockResolvedValue([fullUser('a')]);
+
+    const { users } = await service.listFollows('user-1');
+
+    expectPublicOnly(users[0], 'a');
+    expect(users[0].notificationLevel).toBe(NotificationLevel.NONE);
   });
 
   it("returns another user's watched stocks and sectors", async () => {

@@ -3,6 +3,7 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import { expectPublicOnly, fullUser } from '../../test/full-user';
 import { PostReportReason, PostReportStatus } from './entities/post-report.entity';
 import { PostReportsService } from './post-reports.service';
 
@@ -13,6 +14,7 @@ describe('PostReportsService', () => {
     create: jest.fn((row) => row),
     findOneOrFail: jest.fn(),
     findOne: jest.fn(),
+    findAndCount: jest.fn(),
   };
   const posts = { findOne: jest.fn() };
   const users = { existsBy: jest.fn() };
@@ -57,6 +59,23 @@ describe('PostReportsService', () => {
         message: 'spam',
       }),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('hides private reporter fields from admins', async () => {
+    reports.findAndCount.mockResolvedValue([
+      [{ id: 'r1', reporter: fullUser('a') }],
+      1,
+    ]);
+    reports.findOne.mockResolvedValue({ id: 'r1', reporter: fullUser('a') });
+    reports.save.mockImplementation(async (row) => row);
+
+    const page = await service.listForAdmin({ page: 1, limit: 10 });
+    const updated = await service.updateStatus('r1', {
+      status: PostReportStatus.REVIEWED,
+    });
+
+    expectPublicOnly(page.items[0].reporter, 'a');
+    expectPublicOnly(updated.reporter, 'a');
   });
 
   it('stores a pending report', async () => {

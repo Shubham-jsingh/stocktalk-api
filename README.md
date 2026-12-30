@@ -169,7 +169,7 @@ stocktalk-api running on http://localhost:3000
 | `POST   /storage/signed-url`                   | GCS write signed URL (Firebase token)    |
 | `GET    /users/check-username?username=`       | Check if a username is available         |
 | `GET    /users/search?q=`                      | Search users by username or name (prefix, min 3 chars) |
-| `GET    /users/:id`                            | Get a user's details (includes `followerCount`) |
+| `GET    /users/:id`                            | Get a user's details (includes `followerCount`; `email` only for yourself) |
 | `GET    /users/:id/posts`                      | Paginated posts by that user (empty if blocked) |
 | `GET    /users/:id/followers`                  | Users who follow this profile (empty if blocked) |
 | `GET    /users/:id/following`                  | Users this profile follows (empty if blocked) |
@@ -211,6 +211,8 @@ stocktalk-api running on http://localhost:3000
 | `GET    /blocks`                               | Users you blocked                        |
 | `POST   /blocks/users/:targetUserId`           | Block a user (hides content both ways)   |
 | `DELETE /blocks/users/:targetUserId`           | Unblock a user                           |
+| `POST   /ads/install`                          | Public. Report a new install to X ads: `{ "advertisingId", "installedAt" }`. `502` if X didn't take it |
+| `POST   /ads/sign-up`                          | Same for a sign-up: `{ "advertisingId" }`. Ignored unless the account is under a day old |
 
 ### Users
 
@@ -258,7 +260,7 @@ otherwise returns `400`.
 
 Find public user profiles whose **username** or **full name** starts with `q`
 (case-insensitive). Requires at least **3** characters; returns up to **20**
-matches (no password field).
+matches, as public profiles (see `GET /users/:id`).
 
 ```bash
 curl "http://localhost:3000/users/search?q=tra"
@@ -271,19 +273,30 @@ Returns `400` if `q` is shorter than 3 characters. Each result includes `blocked
 
 Returns `200` with the user, or `404` if not found. `followerCount` is how many users follow this user. It is updated when someone follows or unfollows them.
 
+For **another user** you get their public profile:
+
 ```json
 {
   "id": "firebase-uid",
   "username": "trader_joe",
-  "email": "joe@example.com",
   "fullName": "Joe",
   "followerCount": 12,
   "bio": null,
   "investingStyle": null,
+  "youtubeLink": null,
+  "instagramLink": null,
+  "websiteLink": null,
+  "twitterLink": null,
   "profilePhotoUrl": null,
+  "createdAt": "2026-12-01T00:00:00.000Z",
+  "updatedAt": "2026-12-01T00:00:00.000Z",
   "blocked": false
 }
 ```
+
+For **your own id** the response also has `email`, `deletionStatus`, `deletionRequestedAt`, and `scheduledDeletionDate`. `GET /auth/me`, `PATCH /users/me`, and `POST /users/me/deletion` return those too.
+
+No endpoint returns them for anyone else. Users in search, followers / following, `GET /follows`, post and comment authors, and post reports (admin endpoints included) are always public profiles without these four fields, even when that user is you.
 
 #### User posts — `GET /users/:id/posts`
 
@@ -543,7 +556,7 @@ Response when the followed feed has matches:
 }
 ```
 
-`nextCursor` is `null` on the last page. Author objects never include `password`. Each post includes `mentions`: `{ id, username, fullName, profilePhotoUrl }[]` (empty if nobody was tagged).
+`nextCursor` is `null` on the last page. Author objects are public profiles (see `GET /users/:id`): no `email`, deletion fields, or `password`. Each post includes `mentions`: `{ id, username, fullName, profilePhotoUrl }[]` (empty if nobody was tagged).
 
 Resolve mention targets with `GET /users/search?q=` (min 3 characters), then send their `id` values as `mentionedUserIds`. Duplicate ids are ignored. More than **3 unique** ids returns `400`. Tagging yourself returns `400`. An unknown id returns `404`. Omit `mentionedUserIds` on `PATCH` to leave mentions unchanged; send `[]` to clear them.
 
