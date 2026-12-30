@@ -8,6 +8,7 @@ import { DataSource, In, IsNull, Not, Repository } from 'typeorm';
 import { BlocksService } from '../blocks/blocks.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { User } from '../users/entities/user.entity';
+import { toPublicUser } from '../users/public-profile';
 import { CreateCommentDto } from './dto/create-comment.dto';
 import { PaginationQueryDto } from './dto/pagination-query.dto';
 import { Comment } from './entities/comment.entity';
@@ -184,7 +185,7 @@ export class CommentsService {
 
   private stripAuthor(comment: Comment): Comment {
     if (comment.author) {
-      delete (comment.author as { password?: string | null }).password;
+      comment.author = toPublicUser(comment.author) as User;
     }
     return comment;
   }

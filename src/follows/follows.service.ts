@@ -16,12 +16,12 @@ import {
 import { Sector } from '../stocks/entities/sector.entity';
 import { Stock } from '../stocks/entities/stock.entity';
 import { DeletionStatus, User } from '../users/entities/user.entity';
+import { toPublicUser, type PublicUser } from '../users/public-profile';
 import { FollowListQueryDto } from './dto/follow-list-query.dto';
 import { SectorFollow } from './entities/sector-follow.entity';
 import { StockFollow } from './entities/stock-follow.entity';
 import { NotificationLevel, UserFollow } from './entities/user-follow.entity';
 
-type PublicUser = Omit<User, 'password'>;
 type FollowedUser = PublicUser & { notificationLevel: NotificationLevel };
 
 @Injectable()
@@ -187,7 +187,7 @@ export class FollowsService {
       stocks,
       sectors,
       users: users.map((user) => ({
-        ...this.stripPassword(user),
+        ...toPublicUser(user),
         notificationLevel: levels.get(user.id) ?? NotificationLevel.ALL,
       })),
     };
@@ -289,7 +289,7 @@ export class FollowsService {
     const hasMore = rows.length > limit;
     const page = rows.slice(0, limit);
     const users = page.map((row) =>
-      this.stripPassword(direction === 'followers' ? row.follower : row.followee),
+      toPublicUser(direction === 'followers' ? row.follower : row.followee),
     );
     const last = page[page.length - 1];
     const lastId =
@@ -322,11 +322,6 @@ export class FollowsService {
       `(follow.created_at, ${idColumn}) < (:cursorAt, :cursorId)`,
       { cursorAt: parsed.createdAt, cursorId: parsed.id },
     );
-  }
-
-  private stripPassword(user: User): PublicUser {
-    const { password: _password, ...safe } = user;
-    return safe;
   }
 
   private async ensureUser(userId: string): Promise<void> {

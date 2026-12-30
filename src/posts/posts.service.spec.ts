@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { expectPublicOnly, fullUser } from '../../test/full-user';
 import { FeedOrder, FeedType } from './dto/feed-query.dto';
 import { encodeFeedCursor } from './feed-cursor';
 import { PostsService } from './posts.service';
@@ -93,6 +94,25 @@ describe('PostsService feed', () => {
     expect(result.nextCursor).toBeNull();
     expect(result.items[0].author.password).toBeUndefined();
     expect(result.items[0].viewCount).toBe(7);
+  });
+
+  it('hides private author fields in the feed and on a single post', async () => {
+    postsRepository.createQueryBuilder.mockReturnValue(
+      queryBuilder([
+        { id: 'p1', createdAt: new Date(), author: fullUser('a') },
+      ]),
+    );
+    postsRepository.findOne.mockResolvedValue({
+      id: 'p1',
+      authorId: 'a',
+      author: fullUser('a'),
+    });
+
+    const page = await service.feed('viewer', { feed: FeedType.ALL, ...query });
+    const post = await service.findOne('p1', 'viewer');
+
+    expectPublicOnly(page.items[0].author, 'a');
+    expectPublicOnly(post.author, 'a');
   });
 
   it('returns a next cursor when more than one page of posts exists', async () => {

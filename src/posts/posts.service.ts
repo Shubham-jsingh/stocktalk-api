@@ -20,6 +20,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { Sector } from '../stocks/entities/sector.entity';
 import { Stock } from '../stocks/entities/stock.entity';
 import { DeletionStatus, User } from '../users/entities/user.entity';
+import { toPublicUser } from '../users/public-profile';
 import { CreatePostDto } from './dto/create-post.dto';
 import { FeedOrder, FeedQueryDto, FeedType } from './dto/feed-query.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
@@ -423,7 +424,7 @@ export class PostsService {
 
   private stripAuthor(post: Post): Post {
     if (post.author) {
-      delete (post.author as { password?: string | null }).password;
+      post.author = toPublicUser(post.author) as User;
     }
     post.viewCount = Number(post.viewCount ?? 0);
     return post;
