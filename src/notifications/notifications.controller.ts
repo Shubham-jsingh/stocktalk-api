@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { GetUser } from '../auth/decorators/get-user.decorator';
 import type { AuthUser } from '../auth/interfaces/auth-user';
+import { SupportsPolls } from '../common/client-features';
 import {
   MarkReadDto,
   NotificationsQueryDto,
@@ -25,19 +26,28 @@ export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
 
   @Get()
-  list(@GetUser() auth: AuthUser, @Query() query: NotificationsQueryDto) {
-    return this.notificationsService.list(auth.uid, query.limit, query.cursor);
+  list(
+    @GetUser() auth: AuthUser,
+    @SupportsPolls() showPolls: boolean,
+    @Query() query: NotificationsQueryDto,
+  ) {
+    return this.notificationsService.list(
+      auth.uid,
+      query.limit,
+      showPolls,
+      query.cursor,
+    );
   }
 
   @Get('unread-count')
-  unreadCount(@GetUser() auth: AuthUser) {
-    return this.notificationsService.unreadCount(auth.uid);
+  unreadCount(@GetUser() auth: AuthUser, @SupportsPolls() showPolls: boolean) {
+    return this.notificationsService.unreadCount(auth.uid, showPolls);
   }
 
   // Alerts tab badge.
   @Get('unseen-count')
-  unseenCount(@GetUser() auth: AuthUser) {
-    return this.notificationsService.unseenCount(auth.uid);
+  unseenCount(@GetUser() auth: AuthUser, @SupportsPolls() showPolls: boolean) {
+    return this.notificationsService.unseenCount(auth.uid, showPolls);
   }
 
   @Post('seen')
@@ -48,8 +58,17 @@ export class NotificationsController {
 
   @Post('read')
   @HttpCode(HttpStatus.OK)
-  markRead(@GetUser() auth: AuthUser, @Body() dto: MarkReadDto) {
-    return this.notificationsService.markRead(auth.uid, dto.ids, dto.postIds);
+  markRead(
+    @GetUser() auth: AuthUser,
+    @SupportsPolls() showPolls: boolean,
+    @Body() dto: MarkReadDto,
+  ) {
+    return this.notificationsService.markRead(
+      auth.uid,
+      showPolls,
+      dto.ids,
+      dto.postIds,
+    );
   }
 }
 
@@ -59,11 +78,16 @@ export class DevicesController {
 
   @Post()
   @HttpCode(HttpStatus.NO_CONTENT)
-  register(@GetUser() auth: AuthUser, @Body() dto: RegisterDeviceDto) {
+  register(
+    @GetUser() auth: AuthUser,
+    @SupportsPolls() supportsPolls: boolean,
+    @Body() dto: RegisterDeviceDto,
+  ) {
     return this.notificationsService.registerDevice(
       auth.uid,
       dto.token,
       dto.platform,
+      supportsPolls,
     );
   }
 

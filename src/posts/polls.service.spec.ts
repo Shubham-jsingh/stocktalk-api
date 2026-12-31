@@ -4,7 +4,7 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { CreatePostDto } from './dto/create-post.dto';
 import { Post } from './entities/post.entity';
-import { PollsService } from './polls.service';
+import { pollAsText, PollsService } from './polls.service';
 
 const HOUR = 60 * 60 * 1000;
 
@@ -58,6 +58,25 @@ describe('PollsService', () => {
   });
 
   const counts = (post: Post) => post.poll!.options.map((o) => o.voteCount);
+
+  it('turns a poll into text for an app too old to show it', async () => {
+    const live = { ...pollPost(), body: '' } as Post;
+    const ended = { ...pollPost(-HOUR), body: 'My view' } as Post;
+    await service.attachToPosts([live, ended], 'viewer');
+
+    const text = pollAsText(live);
+    expect(text.poll).toBeNull();
+    expect(text.body).toBe(
+      '• SBI\n• HDFC\n\n📊 This is a poll. Update Nabz to vote.',
+    );
+    expect(pollAsText(ended).body).toBe(
+      'My view\n\n• SBI\n• HDFC\n\n📊 This poll has ended. Update Nabz to see the results.',
+    );
+    expect(live.body).toBe('');
+
+    const plain = { id: 'p2', body: 'Hello', poll: null } as Post;
+    expect(pollAsText(plain)).toBe(plain);
+  });
 
   it('hides counts, but not the total, until the viewer votes', async () => {
     const post = pollPost();
