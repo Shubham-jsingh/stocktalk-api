@@ -27,6 +27,25 @@ export function pollEndsAt(poll: CreatePollDto): Date {
   return new Date(Date.now() + poll.durationDays * DAY_MS);
 }
 
+/**
+ * The post as an app too old for polls should get it, when someone opens a link
+ * to one: the options as text, and no poll. Lists leave polls out instead.
+ */
+export function pollAsText(post: Post): Post {
+  if (!post.poll) {
+    return post;
+  }
+  const lines = [
+    ...(post.body.trim() ? [post.body, ''] : []),
+    ...post.poll.options.map((option) => `• ${option.text}`),
+    '',
+    post.poll.ended
+      ? '📊 This poll has ended. Update Nabz to see the results.'
+      : '📊 This is a poll. Update Nabz to vote.',
+  ];
+  return { ...post, body: lines.join('\n'), poll: null };
+}
+
 @Injectable()
 export class PollsService {
   constructor(

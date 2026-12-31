@@ -1,3 +1,4 @@
+import { DevicePlatform } from './entities/device-token.entity';
 import { NotificationType } from './entities/notification.entity';
 import { NotificationsService } from './notifications.service';
 
@@ -16,6 +17,7 @@ describe('NotificationsService events', () => {
     addOrderBy: jest.fn(),
     take: jest.fn(),
     getMany: jest.fn().mockResolvedValue([]),
+    getCount: jest.fn().mockResolvedValue(0),
   };
   listQb.leftJoinAndSelect.mockReturnValue(listQb);
   listQb.where.mockReturnValue(listQb);
@@ -30,10 +32,9 @@ describe('NotificationsService events', () => {
     exists: jest.fn(),
     query: jest.fn(),
     update: jest.fn(),
-    count: jest.fn().mockResolvedValue(0),
     createQueryBuilder: jest.fn(() => listQb),
   };
-  const deviceTokens = {};
+  const deviceTokens = { query: jest.fn() };
   const postsRepository = { findOne: jest.fn() };
   const usersRepository = {
     findOne: jest.fn().mockResolvedValue({ username: 'rahul', fullName: null }),
@@ -171,6 +172,7 @@ describe('NotificationsService events', () => {
     expect(pushService.sendToFollowersOf).toHaveBeenCalledWith(
       'creator',
       expect.objectContaining({ title: 'rahul shared a new post' }),
+      false,
     );
   });
 
@@ -203,6 +205,7 @@ describe('NotificationsService events', () => {
           imageUrl: 'https://img.example/chart.png',
         }),
       }),
+      false,
     );
   });
 
@@ -222,11 +225,13 @@ describe('NotificationsService events', () => {
         title: 'rahul asked a poll',
         body: 'Which bank?\nHDFC · SBI',
       }),
+      // Only to devices that can show it.
+      true,
     );
   });
 
   it('marks read by ids or post, and counts those as seen', async () => {
-    await service.markRead('me', ['n-1'], ['p-1']);
+    await service.markRead('me', true, ['n-1'], ['p-1']);
     const [readCall, seenCall] = notifications.update.mock.calls;
     expect(readCall[0]).toEqual([
       expect.objectContaining({ recipientId: 'me', id: expect.anything() }),
@@ -234,6 +239,34 @@ describe('NotificationsService events', () => {
     ]);
     expect(readCall[1]).toEqual({ readAt: expect.any(Date) });
     expect(seenCall[1]).toEqual({ seenAt: expect.any(Date) });
+  });
+
+  it('leaves poll alerts out for an app too old to show them', async () => {
+    const hidesPolls = () =>
+      listQb.andWhere.mock.calls.some(([sql]: [string]) =>
+        sql.includes('poll_ends_at'),
+      );
+    const calls = (showPolls: boolean) => [
+      () => service.list('me', 20, showPolls),
+      () => service.unreadCount('me', showPolls),
+      () => service.unseenCount('me', showPolls),
+      () => service.markRead('me', showPolls),
+    ];
+    for (const showPolls of [true, false]) {
+      for (const call of calls(showPolls)) {
+        listQb.andWhere.mockClear();
+        await call();
+        expect(hidesPolls()).toBe(!showPolls);
+      }
+    }
+  });
+
+  it('remembers whether the app on a device can show polls', async () => {
+    await service.registerDevice('me', 't', DevicePlatform.ANDROID, true);
+    expect(deviceTokens.query).toHaveBeenCalledWith(
+      expect.stringContaining('supports_polls = EXCLUDED.supports_polls'),
+      ['t', 'me', 'android', true],
+    );
   });
 
   it('opening the tab marks everything seen but nothing read', async () => {
@@ -256,7 +289,7 @@ describe('NotificationsService events', () => {
       return undefined;
     });
 
-    await service.list('me', 200);
+    await service.list('me', 200, true);
 
     expect(listQb.andWhere).toHaveBeenCalledWith(
       expect.stringContaining('make_interval'),
@@ -268,6 +301,7 @@ describe('NotificationsService events', () => {
     await service.list(
       'me',
       50,
+      true,
       Buffer.from('2026-01-01T00:00:00.000Z|n-old|50', 'utf8').toString(
         'base64url',
       ),

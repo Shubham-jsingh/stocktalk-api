@@ -32,6 +32,10 @@ export class DeviceToken {
   @Column({ type: 'varchar' })
   platform: DevicePlatform;
 
+  // Whether the app on this device can show polls; it gets no poll alerts if not.
+  @Column({ name: 'supports_polls', type: 'boolean', default: false })
+  supportsPolls: boolean;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

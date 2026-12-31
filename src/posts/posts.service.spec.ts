@@ -5,7 +5,9 @@ import { encodeFeedCursor } from './feed-cursor';
 import { PostsService } from './posts.service';
 
 // Keep firebase-admin (ESM deps) out of the unit test.
-jest.mock('../notifications/notifications.service', () => ({ NotificationsService: class {} }));
+jest.mock('../notifications/notifications.service', () => ({
+  NotificationsService: class {},
+}));
 
 function queryBuilder(rows: unknown[]) {
   const qb = {
@@ -84,10 +86,14 @@ describe('PostsService feed', () => {
   });
 
   it('loads the default feed with keyset order and hides the author password', async () => {
-    const result = await service.feed('user-1', {
-      feed: FeedType.ALL,
-      ...query,
-    });
+    const result = await service.feed(
+      'user-1',
+      {
+        feed: FeedType.ALL,
+        ...query,
+      },
+      true,
+    );
 
     const qb = postsRepository.createQueryBuilder.mock.results[0].value;
     expect(qb.orderBy).toHaveBeenCalledWith('post.created_at', 'DESC');
@@ -110,26 +116,72 @@ describe('PostsService feed', () => {
       author: fullUser('a'),
     });
 
-    const page = await service.feed('viewer', { feed: FeedType.ALL, ...query });
+    const page = await service.feed(
+      'viewer',
+      { feed: FeedType.ALL, ...query },
+      true,
+    );
     const post = await service.findOne('p1', 'viewer');
 
     expectPublicOnly(page.items[0].author, 'a');
     expectPublicOnly(post.author, 'a');
   });
 
+  it('leaves polls out of every list for an app too old to show them', async () => {
+    const noPolls = 'post.poll_ends_at IS NULL';
+    const conditions = () =>
+      postsRepository.createQueryBuilder.mock.results.map(({ value }) =>
+        value.andWhere.mock.calls.some(([sql]: [string]) => sql === noPolls),
+      );
+    usersRepository.findOne.mockResolvedValue({ id: 'author-1' });
+    followsService.getFollowedUserIds.mockResolvedValue(['a']);
+    followsService.getFollowedSectorIds.mockResolvedValue(['s']);
+    followsService.getFollowedStockIds.mockResolvedValue([]);
+    const everyList = async (showPolls: boolean) => {
+      for (const feed of Object.values(FeedType)) {
+        // Nothing followed has posts: "following" then falls back to the latest.
+        postsRepository.createQueryBuilder.mockImplementation(() =>
+          queryBuilder([]),
+        );
+        await service.feed('user-1', { feed, ...query }, showPolls);
+      }
+      await service.listByAuthor('author-1', 'user-1', query, showPolls);
+    };
+
+    await everyList(false);
+    expect(conditions()).toHaveLength(Object.values(FeedType).length + 2);
+    expect(conditions()).not.toContain(false);
+
+    postsRepository.createQueryBuilder.mockClear();
+    await everyList(true);
+    expect(conditions()).not.toContain(true);
+  });
+
   it('returns a next cursor when more than one page of posts exists', async () => {
     postsRepository.createQueryBuilder.mockReturnValue(
       queryBuilder([
-        { id: 'p1', createdAt: new Date('2026-01-02T00:00:00.000Z'), author: {} },
-        { id: 'p2', createdAt: new Date('2026-01-01T00:00:00.000Z'), author: {} },
+        {
+          id: 'p1',
+          createdAt: new Date('2026-01-02T00:00:00.000Z'),
+          author: {},
+        },
+        {
+          id: 'p2',
+          createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          author: {},
+        },
       ]),
     );
 
-    const result = await service.feed('user-1', {
-      feed: FeedType.ALL,
-      limit: 1,
-      order: FeedOrder.DESC,
-    });
+    const result = await service.feed(
+      'user-1',
+      {
+        feed: FeedType.ALL,
+        limit: 1,
+        order: FeedOrder.DESC,
+      },
+      true,
+    );
 
     expect(result.items).toHaveLength(1);
     expect(result.nextCursor).toEqual(expect.any(String));
@@ -140,10 +192,14 @@ describe('PostsService feed', () => {
     followsService.getFollowedSectorIds.mockResolvedValue([]);
     followsService.getFollowedStockIds.mockResolvedValue([]);
 
-    const result = await service.feed('user-1', {
-      feed: FeedType.FOLLOWING,
-      ...query,
-    });
+    const result = await service.feed(
+      'user-1',
+      {
+        feed: FeedType.FOLLOWING,
+        ...query,
+      },
+      true,
+    );
 
     expect(result.fallback).toBe(true);
     expect(postsRepository.createQueryBuilder).toHaveBeenCalledTimes(1);
@@ -157,14 +213,22 @@ describe('PostsService feed', () => {
       .mockReturnValueOnce(queryBuilder([]))
       .mockReturnValueOnce(
         queryBuilder([
-          { id: 'latest', createdAt: new Date('2026-01-01T00:00:00.000Z'), author: {} },
+          {
+            id: 'latest',
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            author: {},
+          },
         ]),
       );
 
-    const result = await service.feed('user-1', {
-      feed: FeedType.FOLLOWING,
-      ...query,
-    });
+    const result = await service.feed(
+      'user-1',
+      {
+        feed: FeedType.FOLLOWING,
+        ...query,
+      },
+      true,
+    );
 
     expect(result.fallback).toBe(true);
     expect(result.items[0].id).toBe('latest');
@@ -173,10 +237,14 @@ describe('PostsService feed', () => {
   it('returns an empty page for following_users when the user follows nobody', async () => {
     followsService.getFollowedUserIds.mockResolvedValue([]);
 
-    const result = await service.feed('user-1', {
-      feed: FeedType.FOLLOWING_USERS,
-      ...query,
-    });
+    const result = await service.feed(
+      'user-1',
+      {
+        feed: FeedType.FOLLOWING_USERS,
+        ...query,
+      },
+      true,
+    );
 
     expect(result).toEqual({ items: [], limit: 10, nextCursor: null });
     expect(postsRepository.createQueryBuilder).not.toHaveBeenCalled();
@@ -187,11 +255,15 @@ describe('PostsService feed', () => {
       key === 'POSTS_MAX_LIMIT' ? '200' : undefined,
     );
 
-    await service.feed('user-1', {
-      feed: FeedType.ALL,
-      limit: 1000,
-      order: FeedOrder.DESC,
-    });
+    await service.feed(
+      'user-1',
+      {
+        feed: FeedType.ALL,
+        limit: 1000,
+        order: FeedOrder.DESC,
+      },
+      true,
+    );
 
     expect(
       postsRepository.createQueryBuilder.mock.results[0].value.take,
@@ -207,16 +279,20 @@ describe('PostsService feed', () => {
       ),
     );
 
-    const lastPage = await service.feed('user-1', {
-      feed: FeedType.ALL,
-      limit: 10,
-      order: FeedOrder.DESC,
-      cursor: encodeFeedCursor(
-        new Date('2026-01-02T00:00:00.000Z'),
-        'prev',
-        195,
-      ),
-    });
+    const lastPage = await service.feed(
+      'user-1',
+      {
+        feed: FeedType.ALL,
+        limit: 10,
+        order: FeedOrder.DESC,
+        cursor: encodeFeedCursor(
+          new Date('2026-01-02T00:00:00.000Z'),
+          'prev',
+          195,
+        ),
+      },
+      true,
+    );
 
     expect(
       postsRepository.createQueryBuilder.mock.results[1].value.take,
@@ -231,17 +307,27 @@ describe('PostsService feed', () => {
       deletionStatus: 'ACTIVE',
     });
 
-    const result = await service.listByAuthor('author-1', 'user-1', {
-      limit: 10,
-      order: FeedOrder.DESC,
-    });
+    const result = await service.listByAuthor(
+      'author-1',
+      'user-1',
+      {
+        limit: 10,
+        order: FeedOrder.DESC,
+      },
+      true,
+    );
     expect(result.items).toHaveLength(1);
 
     blocksService.areBlocked.mockResolvedValueOnce(true);
-    const empty = await service.listByAuthor('author-1', 'user-1', {
-      limit: 10,
-      order: FeedOrder.DESC,
-    });
+    const empty = await service.listByAuthor(
+      'author-1',
+      'user-1',
+      {
+        limit: 10,
+        order: FeedOrder.DESC,
+      },
+      true,
+    );
     expect(empty).toEqual({ items: [], limit: 10, nextCursor: null });
   });
 

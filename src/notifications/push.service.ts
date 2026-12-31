@@ -49,7 +49,12 @@ export class PushService {
     );
   }
 
-  async sendToFollowersOf(userId: string, payload: PushPayload): Promise<void> {
+  /** `pollDevicesOnly` leaves out devices whose app is too old to show a poll. */
+  async sendToFollowersOf(
+    userId: string,
+    payload: PushPayload,
+    pollDevicesOnly = false,
+  ): Promise<void> {
     const rows: { token: string }[] = await this.deviceTokens.query(
       `SELECT dt.token
          FROM device_tokens dt
@@ -60,8 +65,9 @@ export class PushService {
             SELECT 1 FROM user_blocks b
              WHERE (b.blocker_id = dt.user_id AND b.blocked_id = $1)
                 OR (b.blocker_id = $1 AND b.blocked_id = dt.user_id)
-          )`,
-      [userId],
+          )
+          AND (dt.supports_polls OR NOT $2::boolean)`,
+      [userId, pollDevicesOnly],
     );
     await this.sendToTokens(
       rows.map((row) => row.token),

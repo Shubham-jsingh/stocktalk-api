@@ -225,6 +225,7 @@ export class PostsService {
     authorId: string,
     viewerId: string,
     query: UserPostsQueryDto,
+    showPolls: boolean,
   ): Promise<FeedPage<Post>> {
     await this.ensureListedUser(authorId);
     if (await this.blocksService.areBlocked(viewerId, authorId)) {
@@ -239,6 +240,7 @@ export class PostsService {
       direction,
       query.cursor,
       viewerId,
+      showPolls,
     );
   }
 
@@ -266,12 +268,23 @@ export class PostsService {
     return { id: postId, viewCount: Number(rows[0]?.view_count ?? 0) };
   }
 
-  async feed(viewerId: string, query: FeedQueryDto): Promise<FeedPage<Post>> {
+  // `showPolls` is false for apps too old to show a poll: they get none.
+  async feed(
+    viewerId: string,
+    query: FeedQueryDto,
+    showPolls: boolean,
+  ): Promise<FeedPage<Post>> {
     const { feed, sectorIds, stockIds, order, cursor } = query;
     const direction = order === FeedOrder.ASC ? 'ASC' : 'DESC';
 
     if (feed === FeedType.FOLLOWING) {
-      return this.followingFeed(viewerId, query.limit, direction, cursor);
+      return this.followingFeed(
+        viewerId,
+        query.limit,
+        direction,
+        showPolls,
+        cursor,
+      );
     }
 
     const filter = await this.buildFeedFilter(feed, viewerId, sectorIds, stockIds);
@@ -280,13 +293,21 @@ export class PostsService {
         clampPageLimit(query.limit, this.postsLifetimeMax()),
       );
     }
-    return this.loadFeed(filter, query.limit, direction, cursor, viewerId);
+    return this.loadFeed(
+      filter,
+      query.limit,
+      direction,
+      cursor,
+      viewerId,
+      showPolls,
+    );
   }
 
   private async followingFeed(
     viewerId: string,
     requestedLimit: number,
     direction: 'ASC' | 'DESC',
+    showPolls: boolean,
     cursor?: string,
   ): Promise<FeedPage<Post>> {
     await this.ensureUser(viewerId);
@@ -303,6 +324,7 @@ export class PostsService {
         direction,
         cursor,
         viewerId,
+        showPolls,
       );
       return { ...latest, fallback: true };
     }
@@ -313,6 +335,7 @@ export class PostsService {
       direction,
       cursor,
       viewerId,
+      showPolls,
     );
     if (matched.items.length === 0 && !cursor) {
       const latest = await this.loadFeed(
@@ -321,6 +344,7 @@ export class PostsService {
         direction,
         undefined,
         viewerId,
+        showPolls,
       );
       return { ...latest, fallback: true };
     }
@@ -333,6 +357,7 @@ export class PostsService {
     direction: 'ASC' | 'DESC',
     cursor: string | undefined,
     viewerId: string,
+    showPolls: boolean,
   ): Promise<FeedPage<Post>> {
     const parsed = this.parseCursor(cursor);
     const lifetimeMax = this.postsLifetimeMax();
@@ -354,6 +379,9 @@ export class PostsService {
     const hiddenIds = await this.blocksService.hiddenAuthorIds(viewerId);
     if (hiddenIds.length) {
       qb.andWhere('post.author_id NOT IN (:...hiddenIds)', { hiddenIds });
+    }
+    if (!showPolls) {
+      qb.andWhere('post.poll_ends_at IS NULL');
     }
     this.applyCursor(qb, parsed, direction);
     qb.orderBy('post.created_at', direction)
