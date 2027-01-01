@@ -628,9 +628,9 @@ pm.test('view count', () => {
 });
 `,
         }),
-        req('PATCH /posts/:id title', 'PATCH', '/posts/{{postId}}', {
+        req('PATCH /posts/:id title (400)', 'PATCH', '/posts/{{postId}}', {
+          description: "A post's title can't be edited.",
           body: { title: 'Edited title' },
-          tests: statusOk,
         }),
         req('PATCH /posts/:id body', 'PATCH', '/posts/{{postId}}', {
           body: { body: 'Edited body from Postman.' },

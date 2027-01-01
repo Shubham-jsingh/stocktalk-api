@@ -82,12 +82,20 @@ export class Post {
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 
+  // Also changes on every like and comment, so it can't tell when a post was edited.
   @UpdateDateColumn({ name: 'updated_at' })
   updatedAt: Date;
+
+  // When the author last edited the post. Null when it never was.
+  @Column({ name: 'edited_at', type: 'timestamptz', nullable: true })
+  editedAt: Date | null;
 
   // Loaded by MentionsService; not a database column.
   mentions?: MentionUser[];
 
   // Loaded by PollsService for one viewer; not a database column.
   poll?: PollView | null;
+
+  // Only set for the author, while the post can still be edited; not a database column.
+  editableUntil?: Date;
 }
