@@ -331,18 +331,6 @@ describe('PostsService feed', () => {
     expect(empty).toEqual({ items: [], limit: 10, nextCursor: null });
   });
 
-  it("keeps a poll's question once people have voted", async () => {
-    postsRepository.findOne.mockResolvedValue({
-      id: 'p1',
-      authorId: 'a',
-      title: 'Up?',
-      poll: { totalVotes: 1 },
-    });
-    await expect(service.update('p1', 'a', { title: 'Down?' })).rejects.toThrow(
-      "can't change a poll's question",
-    );
-  });
-
   it('increments view_count when the viewer can see the post', async () => {
     postsRepository.findOne.mockResolvedValue({
       id: 'p1',
@@ -358,5 +346,121 @@ describe('PostsService feed', () => {
       expect.stringContaining('view_count = view_count + 1'),
       ['p1'],
     );
+  });
+});
+
+describe('PostsService update', () => {
+  const MINUTE = 60_000;
+  const posts = { findOne: jest.fn(), update: jest.fn() };
+  const exists = { existsBy: jest.fn().mockResolvedValue(true) };
+  const mentions = {
+    attachToPosts: jest.fn(),
+    resolveIds: jest.fn((_author: string, ids: string[]) => ids),
+    replacePostMentions: jest.fn(),
+  };
+  const config = { get: jest.fn() };
+  const manager = { getRepository: () => posts };
+  const service = new PostsService(
+    posts as never,
+    exists as never,
+    exists as never,
+    exists as never,
+    {} as never,
+    mentions as never,
+    {
+      transaction: (work: (m: unknown) => Promise<void>) => work(manager),
+    } as never,
+    {} as never,
+    { assertCanSeeAuthor: jest.fn() } as never,
+    config as never,
+    { attachToPosts: jest.fn() } as never,
+  );
+
+  const postedMinutesAgo = (minutes: number) =>
+    posts.findOne.mockImplementation(() =>
+      Promise.resolve({
+        id: 'p1',
+        authorId: 'a',
+        createdAt: new Date(Date.now() - minutes * MINUTE),
+      }),
+    );
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    config.get.mockReturnValue(undefined);
+    postedMinutesAgo(0);
+  });
+
+  it('writes only what was sent, and when it was edited', async () => {
+    await service.update('p1', 'a', { stockId: null, imageUrl: null });
+
+    expect(posts.update).toHaveBeenCalledWith('p1', {
+      stockId: null,
+      imageUrl: null,
+      editedAt: expect.any(Date),
+    });
+    expect(mentions.replacePostMentions).not.toHaveBeenCalled();
+  });
+
+  it('replaces the mentions when they are sent', async () => {
+    await service.update('p1', 'a', { body: 'hi', mentionedUserIds: [] });
+
+    expect(mentions.replacePostMentions).toHaveBeenCalledWith(
+      'p1',
+      [],
+      manager,
+    );
+  });
+
+  it('does not mark a post as edited when nothing was sent', async () => {
+    await service.update('p1', 'a', {});
+
+    expect(posts.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses anyone but the author', async () => {
+    await expect(service.update('p1', 'b', { body: 'x' })).rejects.toThrow(
+      'You can only edit your own posts',
+    );
+  });
+
+  it('stops after 30 minutes by default', async () => {
+    postedMinutesAgo(29);
+    await expect(
+      service.update('p1', 'a', { body: 'x' }),
+    ).resolves.toBeDefined();
+
+    postedMinutesAgo(31);
+    await expect(service.update('p1', 'a', { body: 'x' })).rejects.toThrow(
+      'only be edited for 30 minutes',
+    );
+  });
+
+  it('takes the limit from POST_EDIT_WINDOW_MINUTES', async () => {
+    config.get.mockImplementation((key: string) =>
+      key === 'POST_EDIT_WINDOW_MINUTES' ? '60' : undefined,
+    );
+    postedMinutesAgo(59);
+    await expect(
+      service.update('p1', 'a', { body: 'x' }),
+    ).resolves.toBeDefined();
+
+    postedMinutesAgo(61);
+    await expect(service.update('p1', 'a', { body: 'x' })).rejects.toThrow(
+      'only be edited for 60 minutes',
+    );
+  });
+
+  it('tells only the author until when a post can be edited', async () => {
+    const mine = await service.findOne('p1', 'a');
+    const theirs = await service.findOne('p1', 'b');
+
+    expect(mine.editableUntil).toEqual(
+      new Date(mine.createdAt.getTime() + 30 * MINUTE),
+    );
+    expect(theirs.editableUntil).toBeUndefined();
+
+    postedMinutesAgo(31);
+    expect((await service.findOne('p1', 'a')).editableUntil).toBeUndefined();
   });
 });

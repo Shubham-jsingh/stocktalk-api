@@ -6,40 +6,39 @@ import {
   IsUrl,
   IsUUID,
   MaxLength,
-  MinLength,
   ValidateIf,
 } from 'class-validator';
 
-export class UpdatePostDto {
-  @IsOptional()
-  @IsString()
-  @MinLength(1)
-  @MaxLength(200)
-  title?: string;
+const isSent = (_: unknown, value: unknown) => value !== undefined;
 
+// What an author can change while the post is editable. Anything missing stays as
+// it is. There is no title on purpose: a post's headline can't be edited.
+export class UpdatePostDto {
   // An empty string clears the description.
-  @IsOptional()
+  @ValidateIf(isSent)
   @IsString()
   @MaxLength(10000)
   body?: string;
 
+  // Null removes the image.
   @IsOptional()
   @IsUrl({}, { message: 'imageUrl must be a valid URL' })
-  imageUrl?: string;
+  imageUrl?: string | null;
 
-  @IsOptional()
+  // Replaces every link. An empty list removes them.
+  @ValidateIf(isSent)
   @IsArray()
   @ArrayMaxSize(10)
   @IsUrl({}, { each: true, message: 'each link must be a valid URL' })
   links?: string[];
 
+  // Null removes the tag.
   @IsOptional()
-  @ValidateIf((_, value) => value !== null)
   @IsUUID()
   sectorId?: string | null;
 
+  // Null removes the tag.
   @IsOptional()
-  @ValidateIf((_, value) => value !== null)
   @IsUUID()
   stockId?: string | null;
 

@@ -132,6 +132,7 @@ DB_NAME=stocktalk
 DB_SYNCHRONIZE=true
 
 POSTS_MAX_LIMIT=200
+POST_EDIT_WINDOW_MINUTES=30
 NOTIFICATIONS_MAX_LIMIT=50
 NOTIFICATIONS_MAX_AGE_DAYS=5
 ```
@@ -197,7 +198,7 @@ stocktalk-api running on http://localhost:3000
 | `GET    /posts?feed=&sectorIds=&stockIds=&order=&cursor=&limit=` | Paginated feed. At most `POSTS_MAX_LIMIT` posts across all pages (default 200) |
 | `GET    /posts/:id`                            | Get a single post (includes `viewCount`) |
 | `POST   /posts/:id/views`                      | Increment that post's view count         |
-| `PATCH  /posts/:id`                            | Edit a post (author only)                |
+| `PATCH  /posts/:id`                            | Edit a post (author only, for `POST_EDIT_WINDOW_MINUTES` after posting) |
 | `POST   /posts/:id/poll/vote`                  | Vote in a post's poll: `{ "optionId" }`. One final vote each |
 | `POST   /posts/:postId/like`                   | Like a post                              |
 | `POST   /posts/:postId/dislike`                | Dislike a post                           |
@@ -521,12 +522,18 @@ curl -X POST http://localhost:3000/posts \
 # Get one post
 curl http://localhost:3000/posts/<postId>
 
-# Edit a post — only the author may edit (others get 403)
+# Edit a post — only the author may edit (others get 403).
+# Send only what changes: body, imageUrl, links, sectorId, stockId, mentionedUserIds.
+# null removes the image or a tag; "" and [] clear the body and the links.
 curl -X PATCH http://localhost:3000/posts/<postId> \
   -H "Authorization: Bearer <firebase-id-token>" \
   -H "Content-Type: application/json" \
-  -d '{"title":"NVDA earnings (edited)"}'
+  -d '{"body":"Strong quarter, guidance raised","stockId":null}'
 ```
+
+**Editing** works for **`POST_EDIT_WINDOW_MINUTES`** (default **30**) after posting, then `PATCH` returns `403`. The title can't be edited (`400`). To change the limit, set that variable on the Cloud Run service: no new build, no app update, and posts already up follow the new limit too. It isn't in `cloudbuild*.yaml`, so a deploy keeps the value you set.
+
+While a post can be edited, its author (nobody else) also gets `editableUntil`. Everyone gets `editedAt`: when it was last edited, or `null`. Edits don't send notifications.
 
 #### Polls
 
@@ -545,7 +552,7 @@ curl -X POST http://localhost:3000/posts/<postId>/poll/vote \
 # returns the poll, now with results
 ```
 
-2 to 4 different options of up to 40 characters, open for `durationDays` (0 to 7) plus `durationHours` (0 to 23, optional): at least 1 hour and at most 7 days in all. Options and end time can't be edited, and the title can't be changed once someone has voted.
+2 to 4 different options of up to 40 characters, open for `durationDays` (0 to 7) plus `durationHours` (0 to 23, optional): at least 1 hour and at most 7 days in all. The question, options and end time can't be edited.
 
 Every post includes `poll`, or `null` if it has none:
 

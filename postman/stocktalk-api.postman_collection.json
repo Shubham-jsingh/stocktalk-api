@@ -2487,7 +2487,7 @@
           ]
         },
         {
-          "name": "PATCH /posts/:id title",
+          "name": "PATCH /posts/:id title (400)",
           "request": {
             "method": "PATCH",
             "header": [
@@ -2506,7 +2506,7 @@
                 "{{postId}}"
               ]
             },
-            "description": "",
+            "description": "A post's title can't be edited.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"title\": \"Edited title\"\n}",
@@ -2516,20 +2516,7 @@
                 }
               }
             }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status is 2xx', () => {",
-                  "  pm.expect(pm.response.code).to.be.within(200, 299);",
-                  "});"
-                ]
-              }
-            }
-          ]
+          }
         },
         {
           "name": "PATCH /posts/:id body",
