@@ -6,12 +6,12 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { BlocksService } from '../blocks/blocks.service';
-import { CreatePollDto } from './dto/poll.dto';
+import { CreatePollDto, pollHours } from './dto/poll.dto';
 import { PollOption } from './entities/poll-option.entity';
 import { PollVote } from './entities/poll-vote.entity';
 import { Post } from './entities/post.entity';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
 
 export interface PollView {
   endsAt: Date;
@@ -24,7 +24,7 @@ export interface PollView {
 }
 
 export function pollEndsAt(poll: CreatePollDto): Date {
-  return new Date(Date.now() + poll.durationDays * DAY_MS);
+  return new Date(Date.now() + pollHours(poll) * HOUR_MS);
 }
 
 /**

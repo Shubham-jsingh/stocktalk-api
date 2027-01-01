@@ -4,7 +4,7 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { CreatePostDto } from './dto/create-post.dto';
 import { Post } from './entities/post.entity';
-import { pollAsText, PollsService } from './polls.service';
+import { pollAsText, pollEndsAt, PollsService } from './polls.service';
 
 const HOUR = 60 * 60 * 1000;
 
@@ -180,8 +180,7 @@ describe('PollsService', () => {
     [['SBI', 5], 1, false],
     ['SBI', 1, false],
     [['SBI', 'HDFC'], 2, true],
-    [['SBI', 'HDFC'], 365, true],
-    [['SBI', 'HDFC'], 366, false],
+    [['SBI', 'HDFC'], 8, false],
     [['SBI', 'HDFC'], 0, false],
     [['SBI', 'HDFC'], 1.5, false],
     [['SBI', 'HDFC'], '5', false],
@@ -191,5 +190,38 @@ describe('PollsService', () => {
       poll: { options: pollOptions, durationDays },
     });
     expect(validateSync(dto).length === 0).toBe(ok);
+  });
+
+  it.each([
+    [0, 1, true],
+    [0, 23, true],
+    [3, 5, true],
+    [6, 23, true],
+    [7, 0, true],
+    [7, null, true],
+    [0, 0, false],
+    [0, undefined, false],
+    [7, 1, false],
+    [1, 24, false],
+    [2, -1, false],
+    [1, 1.5, false],
+    [1, '5', false],
+    [undefined, 5, false],
+  ])('validates %s days and %s hours', (durationDays, durationHours, ok) => {
+    const dto = plainToInstance(CreatePostDto, {
+      title: 'Which one?',
+      poll: { options: ['SBI', 'HDFC'], durationDays, durationHours },
+    });
+    expect(validateSync(dto).length === 0).toBe(ok);
+  });
+
+  it('ends after the chosen days and hours', () => {
+    jest.useFakeTimers({ now: new Date('2027-01-01T08:00:00Z') });
+    const ends = (durationDays: number, durationHours?: number) =>
+      pollEndsAt({ options: [], durationDays, durationHours }).toISOString();
+    expect(ends(1)).toBe('2027-01-02T08:00:00.000Z');
+    expect(ends(0, 6)).toBe('2027-01-01T14:00:00.000Z');
+    expect(ends(3, 5)).toBe('2027-01-04T13:00:00.000Z');
+    jest.useRealTimers();
   });
 });
