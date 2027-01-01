@@ -536,7 +536,7 @@ Add `poll` to `POST /posts` to make the post a poll. The title is the question.
 curl -X POST http://localhost:3000/posts \
   -H "Authorization: Bearer <firebase-id-token>" \
   -H "Content-Type: application/json" \
-  -d '{"title":"Which bank stock are you tracking?","poll":{"options":["HDFC Bank","SBI"],"durationDays":1}}'
+  -d '{"title":"Which bank stock are you tracking?","poll":{"options":["HDFC Bank","SBI"],"durationDays":1,"durationHours":6}}'
 
 curl -X POST http://localhost:3000/posts/<postId>/poll/vote \
   -H "Authorization: Bearer <firebase-id-token>" \
@@ -545,7 +545,7 @@ curl -X POST http://localhost:3000/posts/<postId>/poll/vote \
 # returns the poll, now with results
 ```
 
-2 to 4 different options of up to 40 characters, open for `durationDays`: any whole number from 1 to 365. Options and end time can't be edited, and the title can't be changed once someone has voted.
+2 to 4 different options of up to 40 characters, open for `durationDays` (0 to 7) plus `durationHours` (0 to 23, optional): at least 1 hour and at most 7 days in all. Options and end time can't be edited, and the title can't be changed once someone has voted.
 
 Every post includes `poll`, or `null` if it has none:
 
