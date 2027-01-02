@@ -13,6 +13,7 @@ import type { AuthUser } from '../auth/interfaces/auth-user';
 import { CheckUsernameDto } from './dto/check-username.dto';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { UpdateUsernameDto } from './dto/update-username.dto';
 import { UsersService } from './users.service';
 
 @Controller('users')
@@ -51,6 +52,11 @@ export class UsersController {
   @Patch('me')
   update(@GetUser() auth: AuthUser, @Body() updateUserDto: UpdateUserDto) {
     return this.usersService.update(auth.uid, auth.uid, updateUserDto);
+  }
+
+  @Patch('me/username')
+  updateUsername(@GetUser() auth: AuthUser, @Body() dto: UpdateUsernameDto) {
+    return this.usersService.updateUsername(auth.uid, dto.username);
   }
 
   @Post('me/deletion')

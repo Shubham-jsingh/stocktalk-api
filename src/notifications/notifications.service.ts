@@ -42,6 +42,7 @@ export interface NotificationView {
     imageUrl: string | null;
     links: string[];
     viewCount: number;
+    isPoll: boolean;
   } | null;
   comment: { id: string; body: string } | null;
 }
@@ -52,6 +53,8 @@ interface CreatedPost {
   title: string;
   imageUrl?: string | null;
   links?: string[];
+  /** Set when the post is a poll. */
+  pollOptions?: string[];
 }
 
 interface CreatedComment {
@@ -61,6 +64,16 @@ interface CreatedComment {
   parentId: string | null;
   body: string;
 }
+
+// "Someone asked a poll" alerts, for a query on notifications aliased `n`.
+// Comments aren't among them: those only go to the person who wrote the poll.
+const NOT_A_POLL_ALERT = `NOT (
+  n.type = '${NotificationType.FOLLOWED_USER_POST}'
+  AND EXISTS (
+    SELECT 1 FROM posts poll
+     WHERE poll.id = n.post_id AND poll.poll_ends_at IS NOT NULL
+  )
+)`;
 
 @Injectable()
 export class NotificationsService {
@@ -99,9 +112,12 @@ export class NotificationsService {
 
   // ---- Alerts tab API
 
+  // `showPolls` is false for apps too old to show a poll: the list and both
+  // counts then leave poll alerts out.
   async list(
     userId: string,
     requestedLimit: number,
+    showPolls: boolean,
     cursor?: string,
   ): Promise<FeedPage<NotificationView>> {
     const maxLimit = envPositiveInt(
@@ -148,6 +164,9 @@ export class NotificationsService {
          )`,
       );
 
+    if (!showPolls) {
+      qb.andWhere(NOT_A_POLL_ALERT);
+    }
     if (parsed) {
       // created_at is a timestamp without time zone holding the DB session's
       // wall-clock time, while the cursor is a UTC ISO instant. Convert the
@@ -179,19 +198,34 @@ export class NotificationsService {
     };
   }
 
-  async unreadCount(userId: string): Promise<{ count: number }> {
-    const count = await this.notifications.count({
-      where: { recipientId: userId, readAt: IsNull() },
-    });
-    return { count };
+  async unreadCount(
+    userId: string,
+    showPolls: boolean,
+  ): Promise<{ count: number }> {
+    return this.countWhere('n.read_at IS NULL', userId, showPolls);
   }
 
   // Badge count: notifications that arrived since the Alerts tab was last opened.
-  async unseenCount(userId: string): Promise<{ count: number }> {
-    const count = await this.notifications.count({
-      where: { recipientId: userId, seenAt: IsNull() },
-    });
-    return { count };
+  async unseenCount(
+    userId: string,
+    showPolls: boolean,
+  ): Promise<{ count: number }> {
+    return this.countWhere('n.seen_at IS NULL', userId, showPolls);
+  }
+
+  private async countWhere(
+    condition: string,
+    userId: string,
+    showPolls: boolean,
+  ): Promise<{ count: number }> {
+    const qb = this.notifications
+      .createQueryBuilder('n')
+      .where('n.recipient_id = :userId', { userId })
+      .andWhere(condition);
+    if (!showPolls) {
+      qb.andWhere(NOT_A_POLL_ALERT);
+    }
+    return { count: await qb.getCount() };
   }
 
   // Opening the Alerts tab clears the badge but leaves rows unread.
@@ -207,6 +241,7 @@ export class NotificationsService {
   // everything. Returns the remaining badge (unseen) count.
   async markRead(
     userId: string,
+    showPolls: boolean,
     ids?: string[],
     postIds?: string[],
   ): Promise<{ count: number }> {
@@ -226,7 +261,7 @@ export class NotificationsService {
       scoped({ recipientId: userId, seenAt: IsNull() }),
       { seenAt: now },
     );
-    return this.unseenCount(userId);
+    return this.unseenCount(userId, showPolls);
   }
 
   // ---- Device tokens
@@ -235,16 +270,18 @@ export class NotificationsService {
     userId: string,
     token: string,
     platform: DevicePlatform,
+    supportsPolls: boolean,
   ): Promise<void> {
     // A token moves to whoever signed in on the device most recently.
     await this.deviceTokens.query(
-      `INSERT INTO device_tokens (token, user_id, platform, last_seen_at)
-       VALUES ($1, $2, $3, now())
+      `INSERT INTO device_tokens (token, user_id, platform, supports_polls, last_seen_at)
+       VALUES ($1, $2, $3, $4, now())
        ON CONFLICT (token) DO UPDATE
          SET user_id = EXCLUDED.user_id,
              platform = EXCLUDED.platform,
+             supports_polls = EXCLUDED.supports_polls,
              last_seen_at = now()`,
-      [token, userId, platform],
+      [token, userId, platform, supportsPolls],
     );
   }
 
@@ -358,20 +395,30 @@ export class NotificationsService {
     const actorName = await this.displayName(post.authorId);
     const link = post.links?.find((url) => url.trim().length > 0);
     const imageUrl = post.imageUrl ?? undefined;
-    await this.pushService.sendToFollowersOf(post.authorId, {
-      title: `${actorName} shared a new post`,
-      body: link
-        ? `${snippet(post.title)}\n🔗 ${linkLabel(link)}`
-        : snippet(post.title),
-      imageUrl,
-      data: {
-        type: NotificationType.FOLLOWED_USER_POST,
-        postId: post.id,
-        actorId: post.authorId,
-        ...(link ? { link } : {}),
-        ...(imageUrl ? { imageUrl } : {}),
+    await this.pushService.sendToFollowersOf(
+      post.authorId,
+      {
+        title: post.pollOptions
+          ? `${actorName} asked a poll`
+          : `${actorName} shared a new post`,
+        body: [
+          snippet(post.title),
+          post.pollOptions?.join(' · '),
+          link && `🔗 ${linkLabel(link)}`,
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        imageUrl,
+        data: {
+          type: NotificationType.FOLLOWED_USER_POST,
+          postId: post.id,
+          actorId: post.authorId,
+          ...(link ? { link } : {}),
+          ...(imageUrl ? { imageUrl } : {}),
+        },
       },
-    });
+      Boolean(post.pollOptions),
+    );
   }
 
   private async displayName(userId: string): Promise<string> {
@@ -401,6 +448,7 @@ export class NotificationsService {
             imageUrl: row.post.imageUrl,
             links: row.post.links ?? [],
             viewCount: Number(row.post.viewCount ?? 0),
+            isPoll: Boolean(row.post.pollEndsAt),
           }
         : null,
       comment: row.comment

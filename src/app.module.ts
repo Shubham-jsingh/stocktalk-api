@@ -17,6 +17,8 @@ import { DeviceToken } from './notifications/entities/device-token.entity';
 import { Notification } from './notifications/entities/notification.entity';
 import { Comment } from './posts/entities/comment.entity';
 import { CommentMention } from './posts/entities/comment-mention.entity';
+import { PollOption } from './posts/entities/poll-option.entity';
+import { PollVote } from './posts/entities/poll-vote.entity';
 import { PostReaction } from './posts/entities/post-reaction.entity';
 import { PostMention } from './posts/entities/post-mention.entity';
 import { PostReport } from './posts/entities/post-report.entity';
@@ -64,6 +66,8 @@ import { UsersModule } from './users/users.module';
             Post,
             PostReport,
             PostMention,
+            PollOption,
+            PollVote,
             PostReaction,
             Comment,
             CommentMention,

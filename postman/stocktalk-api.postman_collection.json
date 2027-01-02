@@ -48,6 +48,10 @@
       "value": ""
     },
     {
+      "key": "pollOptionId",
+      "value": ""
+    },
+    {
       "key": "targetUserId",
       "value": ""
     },
@@ -597,6 +601,50 @@
                   "pm.test('status is 2xx', () => {",
                   "  pm.expect(pm.response.code).to.be.within(200, 299);",
                   "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /users/me/username invalid (400)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/me/username",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "me",
+                "username"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"no spaces\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('invalid username', () => pm.response.to.have.status(400));"
                 ]
               }
             }
@@ -1809,6 +1857,88 @@
           ]
         },
         {
+          "name": "POST /posts with poll",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/posts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts"
+              ]
+            },
+            "description": "2-4 different options, max 40 characters each. durationDays: 1 to 365. The author can vote too.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Which bank stock are you tracking?\",\n  \"poll\": {\n    \"options\": [\n      \"HDFC Bank\",\n      \"ICICI Bank\",\n      \"SBI\"\n    ],\n    \"durationDays\": 1\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "if (pm.response.code === 200 || pm.response.code === 201) {",
+                  "  const j = pm.response.json();",
+                  "  if (j && j.id) pm.collectionVariables.set('postId', j.id);",
+                  "}",
+                  "",
+                  "pm.collectionVariables.set('pollOptionId', pm.response.json().poll.options[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /posts/:id/poll/vote",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/posts/{{postId}}/poll/vote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "posts",
+                "{{postId}}",
+                "poll",
+                "vote"
+              ]
+            },
+            "description": "One final vote. optionId comes from the post's poll.options. 409 if you voted for another option or the poll ended.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"optionId\": \"{{pollOptionId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
           "name": "POST /posts mention self (400)",
           "request": {
             "method": "POST",
@@ -2357,7 +2487,7 @@
           ]
         },
         {
-          "name": "PATCH /posts/:id title",
+          "name": "PATCH /posts/:id title (400)",
           "request": {
             "method": "PATCH",
             "header": [
@@ -2376,7 +2506,7 @@
                 "{{postId}}"
               ]
             },
-            "description": "",
+            "description": "A post's title can't be edited.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"title\": \"Edited title\"\n}",
@@ -2386,20 +2516,7 @@
                 }
               }
             }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status is 2xx', () => {",
-                  "  pm.expect(pm.response.code).to.be.within(200, 299);",
-                  "});"
-                ]
-              }
-            }
-          ]
+          }
         },
         {
           "name": "PATCH /posts/:id body",

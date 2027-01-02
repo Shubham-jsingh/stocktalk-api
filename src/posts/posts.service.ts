@@ -32,6 +32,9 @@ import {
   type FeedCursor,
 } from './feed-cursor';
 import { MentionsService } from './mentions.service';
+import { pollEndsAt, PollsService } from './polls.service';
+
+const POST_EDIT_WINDOW_MINUTES_DEFAULT = 30;
 
 // Sentinel meaning "the filter matched nothing, return an empty page".
 const EMPTY_FEED = Symbol('EMPTY_FEED');
@@ -66,6 +69,7 @@ export class PostsService {
     private readonly notificationsService: NotificationsService,
     private readonly blocksService: BlocksService,
     private readonly config: ConfigService,
+    private readonly pollsService: PollsService,
   ) {}
 
   async create(authorId: string, dto: CreatePostDto): Promise<Post> {
@@ -110,8 +114,12 @@ export class PostsService {
           links: dto.links ?? [],
           sectorId: dto.sectorId ?? null,
           stockId: dto.stockId ?? null,
+          pollEndsAt: dto.poll ? pollEndsAt(dto.poll) : null,
         }),
       );
+      if (dto.poll) {
+        await this.pollsService.createOptions(post.id, dto.poll, manager);
+      }
       await this.mentionsService.replacePostMentions(
         post.id,
         mentionedUserIds,
@@ -120,7 +128,10 @@ export class PostsService {
       return post;
     });
     // After commit, so followers are never alerted about a rolled-back post.
-    this.notificationsService.onPostCreated(saved);
+    this.notificationsService.onPostCreated({
+      ...saved,
+      pollOptions: dto.poll?.options,
+    });
     return this.findOne(saved.id, authorId);
   }
 
@@ -137,19 +148,29 @@ export class PostsService {
       post.authorId,
       `Post ${id} not found`,
     );
-    this.stripAuthor(post);
+    this.prepareForViewer(post, viewerId);
     await this.mentionsService.attachToPosts([post]);
+    await this.pollsService.attachToPosts([post], viewerId);
     return post;
   }
 
+  // Only the author, and only while the post is editable (POST_EDIT_WINDOW_MINUTES).
   async update(id: string, actorId: string, dto: UpdatePostDto): Promise<Post> {
     const post = await this.findOne(id, actorId);
 
     if (post.authorId !== actorId) {
       throw new ForbiddenException('You can only edit your own posts');
     }
+    if (!post.editableUntil) {
+      throw new ForbiddenException(
+        `A post can only be edited for ${this.editWindowMinutes()} minutes after it is posted`,
+      );
+    }
 
     const { mentionedUserIds: mentionedUserIdsDto, ...fields } = dto;
+    if (Object.values(dto).every((value) => value === undefined)) {
+      return post;
+    }
 
     if (dto.sectorId) {
       const sectorExists = await this.sectorsRepository.existsBy({
@@ -169,22 +190,17 @@ export class PostsService {
       }
     }
 
-    for (const [key, value] of Object.entries(fields)) {
-      if (value !== undefined) {
-        (post as unknown as Record<string, unknown>)[key] = value;
-      }
-    }
-
-    const mentionedUserIds =
-      mentionedUserIdsDto === undefined
-        ? undefined
-        : await this.mentionsService.resolveIds(actorId, mentionedUserIdsDto);
-
-    delete (post as { mentions?: unknown }).mentions;
+    const mentionedUserIds = mentionedUserIdsDto
+      ? await this.mentionsService.resolveIds(actorId, mentionedUserIdsDto)
+      : undefined;
 
     await this.dataSource.transaction(async (manager) => {
-      await manager.getRepository(Post).save(post);
-      if (mentionedUserIds !== undefined) {
+      // Writes only these columns. Saving the loaded post instead would put back its
+      // old stock and sector, and undo likes that arrived in the meantime.
+      await manager
+        .getRepository(Post)
+        .update(id, { ...fields, editedAt: new Date() });
+      if (mentionedUserIds) {
         await this.mentionsService.replacePostMentions(
           id,
           mentionedUserIds,
@@ -205,6 +221,7 @@ export class PostsService {
     authorId: string,
     viewerId: string,
     query: UserPostsQueryDto,
+    showPolls: boolean,
   ): Promise<FeedPage<Post>> {
     await this.ensureListedUser(authorId);
     if (await this.blocksService.areBlocked(viewerId, authorId)) {
@@ -219,6 +236,7 @@ export class PostsService {
       direction,
       query.cursor,
       viewerId,
+      showPolls,
     );
   }
 
@@ -246,12 +264,23 @@ export class PostsService {
     return { id: postId, viewCount: Number(rows[0]?.view_count ?? 0) };
   }
 
-  async feed(viewerId: string, query: FeedQueryDto): Promise<FeedPage<Post>> {
+  // `showPolls` is false for apps too old to show a poll: they get none.
+  async feed(
+    viewerId: string,
+    query: FeedQueryDto,
+    showPolls: boolean,
+  ): Promise<FeedPage<Post>> {
     const { feed, sectorIds, stockIds, order, cursor } = query;
     const direction = order === FeedOrder.ASC ? 'ASC' : 'DESC';
 
     if (feed === FeedType.FOLLOWING) {
-      return this.followingFeed(viewerId, query.limit, direction, cursor);
+      return this.followingFeed(
+        viewerId,
+        query.limit,
+        direction,
+        showPolls,
+        cursor,
+      );
     }
 
     const filter = await this.buildFeedFilter(feed, viewerId, sectorIds, stockIds);
@@ -260,13 +289,21 @@ export class PostsService {
         clampPageLimit(query.limit, this.postsLifetimeMax()),
       );
     }
-    return this.loadFeed(filter, query.limit, direction, cursor, viewerId);
+    return this.loadFeed(
+      filter,
+      query.limit,
+      direction,
+      cursor,
+      viewerId,
+      showPolls,
+    );
   }
 
   private async followingFeed(
     viewerId: string,
     requestedLimit: number,
     direction: 'ASC' | 'DESC',
+    showPolls: boolean,
     cursor?: string,
   ): Promise<FeedPage<Post>> {
     await this.ensureUser(viewerId);
@@ -283,6 +320,7 @@ export class PostsService {
         direction,
         cursor,
         viewerId,
+        showPolls,
       );
       return { ...latest, fallback: true };
     }
@@ -293,6 +331,7 @@ export class PostsService {
       direction,
       cursor,
       viewerId,
+      showPolls,
     );
     if (matched.items.length === 0 && !cursor) {
       const latest = await this.loadFeed(
@@ -301,6 +340,7 @@ export class PostsService {
         direction,
         undefined,
         viewerId,
+        showPolls,
       );
       return { ...latest, fallback: true };
     }
@@ -313,6 +353,7 @@ export class PostsService {
     direction: 'ASC' | 'DESC',
     cursor: string | undefined,
     viewerId: string,
+    showPolls: boolean,
   ): Promise<FeedPage<Post>> {
     const parsed = this.parseCursor(cursor);
     const lifetimeMax = this.postsLifetimeMax();
@@ -335,6 +376,9 @@ export class PostsService {
     if (hiddenIds.length) {
       qb.andWhere('post.author_id NOT IN (:...hiddenIds)', { hiddenIds });
     }
+    if (!showPolls) {
+      qb.andWhere('post.poll_ends_at IS NULL');
+    }
     this.applyCursor(qb, parsed, direction);
     qb.orderBy('post.created_at', direction)
       .addOrderBy('post.id', direction)
@@ -342,8 +386,11 @@ export class PostsService {
 
     const rows = await qb.getMany();
     const hasMore = rows.length > limit;
-    const items = rows.slice(0, limit).map((post) => this.stripAuthor(post));
+    const items = rows
+      .slice(0, limit)
+      .map((post) => this.prepareForViewer(post, viewerId));
     await this.mentionsService.attachToPosts(items);
+    await this.pollsService.attachToPosts(items, viewerId);
     const last = items[items.length - 1];
     return {
       items,
@@ -422,12 +469,27 @@ export class PostsService {
     return { items: [], limit, nextCursor: null };
   }
 
-  private stripAuthor(post: Post): Post {
+  private prepareForViewer(post: Post, viewerId: string): Post {
     if (post.author) {
       post.author = toPublicUser(post.author) as User;
     }
     post.viewCount = Number(post.viewCount ?? 0);
+    if (post.authorId === viewerId) {
+      const until =
+        post.createdAt.getTime() + this.editWindowMinutes() * 60_000;
+      if (until > Date.now()) {
+        post.editableUntil = new Date(until);
+      }
+    }
     return post;
+  }
+
+  private editWindowMinutes(): number {
+    return envPositiveInt(
+      this.config,
+      'POST_EDIT_WINDOW_MINUTES',
+      POST_EDIT_WINDOW_MINUTES_DEFAULT,
+    );
   }
 
   private async buildFeedFilter(
